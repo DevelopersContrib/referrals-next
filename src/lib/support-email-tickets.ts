@@ -1,6 +1,12 @@
 import { prisma } from "@/lib/prisma";
 import { queueSupportAutoresponder } from "@/lib/support-autoresponder";
-import { sendAppEmail, rfDefaultFromEmail } from "@/lib/mail-send";
+import { rfDefaultFromEmail } from "@/lib/mail-send";
+import {
+  inboundIgnoreReason,
+  staffNotifyEmail,
+  type InboundHeaders,
+} from "@/lib/support-loop-guard";
+import { sendTicketEmail, ticketOutboundBlocked } from "@/lib/support-outbound";
 import { AI_TURN_CAP, RF_SITE } from "@/lib/support-types";
 import { queueAiTurn } from "@/lib/support-tickets";
 import { postVnocSupportCase } from "@/lib/vnoc-attribution";
@@ -29,6 +35,10 @@ export function extractPublicId(subject: string): string | null {
 
 function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
+}
+
+function escHtml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 function stripHtml(html: string): string {
@@ -95,17 +105,21 @@ export async function createContactFormTicket(input: {
     },
   });
 
-  void sendAppEmail({
-    from: rfDefaultFromEmail(),
-    fromName: "Referrals.com Support",
-    to: rfDefaultFromEmail(),
-    replyTo: email,
-    subject: `[Referrals.com] Contact: ${name} [${publicId}]`,
-    text: `Name: ${name}\nEmail: ${email}\nTicket: ${publicId}\n\n${body}`,
-    html: `<p><strong>${name}</strong> &lt;${email}&gt;</p><p>Ticket: ${publicId}</p><pre>${body}</pre>`,
-  }).catch((e) => console.error("[contact] ops email failed", e));
+  // Ops alert goes to the staff inbox, never back into the routed support inbox.
+  const staffTo = staffNotifyEmail();
+  if (staffTo) {
+    void sendTicketEmail(ticket.id, "staff_notify", {
+      from: rfDefaultFromEmail(),
+      fromName: "Referrals.com Support",
+      to: staffTo,
+      replyTo: email,
+      subject: `[Referrals.com] Contact: ${name} [${publicId}]`,
+      text: `Name: ${name}\nEmail: ${email}\nTicket: ${publicId}\n\n${body}`,
+      html: `<p><strong>${escHtml(name)}</strong> &lt;${escHtml(email)}&gt;</p><p>Ticket: ${publicId}</p><pre>${escHtml(body)}</pre>`,
+    });
+  }
 
-  queueSupportAutoresponder({
+  queueSupportAutoresponder(ticket.id, {
     name,
     email,
     subject,
@@ -136,9 +150,12 @@ async function appendInboundToTicket(input: {
   fromEmail: string;
   fromName: string | null;
   body: string;
-}): Promise<{ publicId: string; created: boolean; ticketId: number }> {
+}): Promise<IngestResult> {
   const { ticket, memberId, fromEmail, fromName, body } = input;
+  // Past the email cap the message is still recorded, but nothing is sent (ticket goes to a human).
+  const capped = await ticketOutboundBlocked(ticket.id);
   const keepAi =
+    !capped &&
     aiEnabled() &&
     !ticket.escalated_at &&
     ticket.ai_handling &&
@@ -167,15 +184,25 @@ async function appendInboundToTicket(input: {
     }),
   ]);
 
-  if (keepAi) {
-    queueAiTurn(ticket.id);
-  } else {
-    const { notifySupportCustomerReply } = await import("@/lib/support-ticket-notify");
-    void notifySupportCustomerReply(ticket.id).catch(() => {});
+  // When capped, ticketOutboundBlocked already handed the ticket to a human: send nothing.
+  if (!capped) {
+    if (keepAi) {
+      queueAiTurn(ticket.id);
+    } else {
+      const { notifySupportCustomerReply } = await import("@/lib/support-ticket-notify");
+      void notifySupportCustomerReply(ticket.id).catch(() => {});
+    }
   }
 
   return { publicId: ticket.public_id, created: false, ticketId: ticket.id };
 }
+
+export type IngestResult =
+  | { ignored?: false; publicId: string; created: boolean; ticketId: number }
+  | { ignored: true; reason: string };
+
+/** Max new tickets auto-created from one sender address per hour. */
+export const NEW_TICKETS_PER_SENDER_PER_HOUR = 1;
 
 export async function ingestInboundSupportEmail(input: {
   fromEmail: string;
@@ -183,11 +210,27 @@ export async function ingestInboundSupportEmail(input: {
   subject: string;
   textBody?: string;
   htmlBody?: string;
-}): Promise<{ publicId: string; created: boolean; ticketId: number }> {
+  /** Raw inbound headers (auto-submitted, precedence, list-id, return-path, ...). */
+  headers?: InboundHeaders;
+  /** Envelope MAIL FROM; empty means a bounce. Undefined when the worker didn't send it. */
+  envelopeFrom?: string;
+}): Promise<IngestResult> {
   const fromEmail = normalizeEmail(input.fromEmail);
   if (!fromEmail) throw new Error("fromEmail is required");
 
   const subject = (input.subject || "(no subject)").trim().slice(0, 200);
+
+  // Loop guard: bounces, robots, auto-replies and our own mail never touch a ticket.
+  const ignore = inboundIgnoreReason({
+    fromEmail,
+    subject,
+    headers: input.headers,
+    envelopeFrom: input.envelopeFrom,
+  });
+  if (ignore) {
+    console.warn(`[support-inbound] ignored ${fromEmail}: ${ignore}`);
+    return { ignored: true, reason: ignore };
+  }
   const body = (input.textBody || stripHtml(input.htmlBody || "") || "(empty message)")
     .trim()
     .slice(0, 12000);
@@ -232,6 +275,19 @@ export async function ingestInboundSupportEmail(input: {
     });
   }
 
+  const createdLastHour = await prisma.support_tickets.count({
+    where: {
+      site: RF_SITE,
+      source: "inbound_email",
+      requester_email: fromEmail,
+      created_at: { gte: new Date(Date.now() - 3600_000) },
+    },
+  });
+  if (createdLastHour >= NEW_TICKETS_PER_SENDER_PER_HOUR) {
+    console.warn(`[support-inbound] ignored ${fromEmail}: new-ticket rate limit`);
+    return { ignored: true, reason: "sender_new_ticket_rate_limit" };
+  }
+
   const publicId = await allocateSupportPublicId();
   const now = new Date();
   const useAi = aiEnabled();
@@ -261,7 +317,7 @@ export async function ingestInboundSupportEmail(input: {
     },
   });
 
-  queueSupportAutoresponder({
+  queueSupportAutoresponder(ticket.id, {
     name: fromName || "there",
     email: fromEmail,
     subject: ticket.subject,

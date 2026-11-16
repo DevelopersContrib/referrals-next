@@ -235,6 +235,9 @@ async function handleAiTurn(ticketId: number) {
     },
   });
   if (!ticket || !ticket.ai_handling) return;
+  // Loop guard: no AI turn (and no reply email) once the ticket hit its email cap.
+  const { ticketOutboundBlocked } = await import("@/lib/support-outbound");
+  if (await ticketOutboundBlocked(ticketId)) return;
   if (ticket.ai_turn_count >= AI_TURN_CAP) {
     await escalateTicket(ticketId, "AI turn cap reached", true);
     return;
@@ -436,7 +439,7 @@ export async function createMemberSupportTicket(input: {
     },
   });
 
-  queueSupportAutoresponder({
+  queueSupportAutoresponder(ticket.id, {
     name: member.name || "there",
     email: member.email,
     subject,

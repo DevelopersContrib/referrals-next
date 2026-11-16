@@ -1,4 +1,5 @@
-import { SESClient, SendEmailCommand } from "@aws-sdk/client-ses";
+import { SESClient, SendRawEmailCommand } from "@aws-sdk/client-ses";
+import { buildRawMime } from "@contrib/mail";
 
 const sesClient = new SESClient({
   region: process.env.AWS_REGION || "us-east-1",
@@ -21,16 +22,18 @@ export async function sendEmail({ to, subject, html, fromName }: SendEmailParams
     ? `${fromName} <${process.env.AWS_SES_FROM_EMAIL}>`
     : process.env.AWS_SES_FROM_EMAIL!;
 
-  const command = new SendEmailCommand({
+  // Raw, so every message carries Auto-Submitted / X-Auto-Response-Suppress.
+  const command = new SendRawEmailCommand({
     Source: sender,
-    Destination: {
-      ToAddresses: recipients,
-    },
-    Message: {
-      Subject: { Data: subject, Charset: "UTF-8" },
-      Body: {
-        Html: { Data: html, Charset: "UTF-8" },
-      },
+    Destinations: recipients,
+    RawMessage: {
+      Data: buildRawMime({
+        from: process.env.AWS_SES_FROM_EMAIL!,
+        fromName,
+        to: recipients,
+        subject,
+        html,
+      }),
     },
   });
 

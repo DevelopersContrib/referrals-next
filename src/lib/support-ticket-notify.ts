@@ -1,5 +1,7 @@
 import { prisma } from "@/lib/prisma";
-import { emailConfigured, sendAppEmail, rfDefaultFromEmail } from "@/lib/mail-send";
+import { emailConfigured, rfDefaultFromEmail } from "@/lib/mail-send";
+import { staffNotifyEmail } from "@/lib/support-loop-guard";
+import { sendTicketEmail } from "@/lib/support-outbound";
 
 function siteBase(): string {
   return (
@@ -38,15 +40,17 @@ async function loadTicket(ticketId: number) {
   });
 }
 
+/** Staff alert: ticket needs a human. Goes to SUPPORT_STAFF_NOTIFY_EMAIL only, never the routed support inbox. */
 export async function notifySupportEscalated(ticketId: number): Promise<void> {
   if (!emailConfigured()) return;
-  const to = rfDefaultFromEmail();
+  const to = staffNotifyEmail();
+  if (!to) return;
   try {
     const ticket = await loadTicket(ticketId);
     if (!ticket) return;
     const panelUrl = `${siteBase()}/admin/support/${ticket.id}`;
-    await sendAppEmail({
-      from: to,
+    await sendTicketEmail(ticket.id, "staff_notify", {
+      from: rfDefaultFromEmail(),
       to,
       subject: `[Support] Escalated ${ticket.public_id}: ${ticket.subject.slice(0, 80)}`,
       html: `<p>Ticket <strong>${esc(ticket.public_id)}</strong> needs a human.</p>
@@ -87,7 +91,7 @@ export async function notifySupportStaffReply(
       ? `Hi ${name},\n\n${replyBody}\n\n— ${staffLabel}\nRef ${ticket.public_id}`
       : `Support replied on ${ticket.public_id}.`;
 
-    await sendAppEmail({
+    await sendTicketEmail(ticket.id, fromAgent ? "ai_reply" : "staff_reply", {
       from,
       fromName: fromAgent ? "Referrals.com Support Assistant" : "Referrals.com Support",
       to: email,
@@ -101,15 +105,17 @@ export async function notifySupportStaffReply(
   }
 }
 
+/** Staff alert: the customer replied. Goes to SUPPORT_STAFF_NOTIFY_EMAIL only, never the routed support inbox. */
 export async function notifySupportCustomerReply(ticketId: number): Promise<void> {
   if (!emailConfigured()) return;
-  const to = rfDefaultFromEmail();
+  const to = staffNotifyEmail();
+  if (!to) return;
   try {
     const ticket = await loadTicket(ticketId);
     if (!ticket) return;
     const panelUrl = `${siteBase()}/admin/support/${ticket.id}`;
-    await sendAppEmail({
-      from: to,
+    await sendTicketEmail(ticket.id, "staff_notify", {
+      from: rfDefaultFromEmail(),
       to,
       subject: `[Support] Reply on ${ticket.public_id}`,
       html: `<p>Customer replied on <strong>${esc(ticket.public_id)}</strong>.</p>

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdminApi } from "@/lib/panel-admin-api";
-import { sendRfSupportAutoresponder } from "@/lib/support-autoresponder";
+import { sendRfSupportAutoresponderTest } from "@/lib/support-autoresponder";
 
 export const runtime = "nodejs";
 
@@ -37,7 +37,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    await sendRfSupportAutoresponder({
+    await sendRfSupportAutoresponderTest({
       name,
       email,
       subject,

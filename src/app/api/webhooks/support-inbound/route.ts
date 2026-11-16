@@ -22,6 +22,10 @@ export async function POST(request: NextRequest) {
     subject?: string;
     textBody?: string;
     htmlBody?: string;
+    /** Raw loop-detection headers from the worker (auto-submitted, precedence, list-id, return-path, ...). */
+    headers?: Record<string, unknown>;
+    /** Envelope MAIL FROM; "" / "<>" is a bounce. */
+    envelopeFrom?: string;
   } | null;
 
   if (!body?.fromEmail || !body.subject) {
@@ -38,7 +42,10 @@ export async function POST(request: NextRequest) {
       subject: body.subject,
       textBody: body.textBody,
       htmlBody: body.htmlBody,
+      headers: stringHeaders(body.headers),
+      envelopeFrom: typeof body.envelopeFrom === "string" ? body.envelopeFrom : undefined,
     });
+    // Ignored mail (robots, bounces, our own) still gets 200, so the worker never bounces it back.
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
     console.error("[webhooks/support-inbound]", e);
@@ -47,4 +54,13 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
+}
+
+function stringHeaders(raw: unknown): Record<string, string> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof v === "string") out[k.toLowerCase()] = v.slice(0, 1000);
+  }
+  return out;
 }

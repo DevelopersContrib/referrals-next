@@ -50,37 +50,63 @@ function encodeSubject(subject: string): string {
   return `=?UTF-8?B?${Buffer.from(subject).toString("base64")}?=`;
 }
 
-function buildRawMime(args: {
+/**
+ * Headers on every app email: it is machine-sent, so other systems must not
+ * auto-reply to it (RFC 3834). Without these, a bounce or an out-of-office
+ * answering a support notification can start a mail loop.
+ */
+export const AUTO_SUBMITTED_HEADERS: Readonly<Record<string, string>> = {
+  "Auto-Submitted": "auto-generated",
+  "X-Auto-Response-Suppress": "All",
+};
+
+/** Header values must stay on one line (no CR/LF header injection). */
+function oneLine(value: string): string {
+  return value.replace(/[\r\n]+/g, " ").trim();
+}
+
+function base64Lines(content: string): string {
+  return (Buffer.from(content, "utf8").toString("base64").match(/.{1,76}/g) || []).join("\r\n");
+}
+
+/** Raw MIME message (SES SendRawEmail) with the auto-submitted headers always set. */
+export function buildRawMime(args: {
   from: string;
   fromName?: string;
-  to: string;
+  to: string | string[];
   replyTo?: string;
   subject: string;
-  text: string;
+  text?: string;
   html: string;
   listUnsubscribeUrl?: string;
 }): Uint8Array {
-  const source = formatFrom(args.from, args.fromName);
-  const boundary = `_contrib_${Date.now()}`;
-  const lines: string[] = [`From: ${source}`, `To: ${args.to}`];
-  if (args.replyTo) lines.push(`Reply-To: ${args.replyTo}`);
+  const source = oneLine(formatFrom(args.from, args.fromName));
+  const boundary = `_contrib_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+  const to = oneLine(Array.isArray(args.to) ? args.to.join(", ") : args.to);
+  const lines: string[] = [`From: ${source}`, `To: ${to}`];
+  if (args.replyTo) lines.push(`Reply-To: ${oneLine(args.replyTo)}`);
   if (args.listUnsubscribeUrl) {
-    lines.push(`List-Unsubscribe: <${args.listUnsubscribeUrl}>`);
+    lines.push(`List-Unsubscribe: <${oneLine(args.listUnsubscribeUrl)}>`);
     lines.push("List-Unsubscribe-Post: List-Unsubscribe=One-Click");
   }
+  for (const [name, value] of Object.entries(AUTO_SUBMITTED_HEADERS)) lines.push(`${name}: ${value}`);
   lines.push(`Subject: ${encodeSubject(args.subject)}`);
   lines.push("MIME-Version: 1.0");
   lines.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);
   lines.push("");
-  lines.push(`--${boundary}`);
-  lines.push("Content-Type: text/plain; charset=UTF-8");
-  lines.push("");
-  lines.push(args.text);
-  lines.push("");
+  if (args.text) {
+    lines.push(`--${boundary}`);
+    lines.push("Content-Type: text/plain; charset=UTF-8");
+    lines.push("Content-Transfer-Encoding: base64");
+    lines.push("");
+    lines.push(base64Lines(args.text));
+    lines.push("");
+  }
   lines.push(`--${boundary}`);
   lines.push("Content-Type: text/html; charset=UTF-8");
+  lines.push("Content-Transfer-Encoding: base64");
   lines.push("");
-  lines.push(args.html);
+  lines.push(base64Lines(args.html));
   lines.push("");
   lines.push(`--${boundary}--`);
   lines.push("");
@@ -106,35 +132,16 @@ export async function sendViaSes(
     );
   }
 
-  const { SESClient, SendEmailCommand, SendRawEmailCommand } = await import("@aws-sdk/client-ses");
+  const { SESClient, SendRawEmailCommand } = await import("@aws-sdk/client-ses");
   const ses = new SESClient({ region, credentials: { accessKeyId, secretAccessKey } });
-  const source = formatFrom(args.from, args.fromName);
   const html = args.html || args.text.replace(/\n/g, "<br>");
 
-  if (args.listUnsubscribeUrl) {
-    const raw = buildRawMime({ ...args, html });
-    await ses.send(
-      new SendRawEmailCommand({
-        Source: source,
-        Destinations: [args.to],
-        RawMessage: { Data: raw },
-      })
-    );
-    return;
-  }
-
+  // Always raw, so the auto-submitted headers go out on every message.
   await ses.send(
-    new SendEmailCommand({
-      Source: source,
-      Destination: { ToAddresses: [args.to] },
-      ReplyToAddresses: args.replyTo ? [args.replyTo] : undefined,
-      Message: {
-        Subject: { Data: args.subject, Charset: "UTF-8" },
-        Body: {
-          Html: { Data: html, Charset: "UTF-8" },
-          Text: { Data: args.text, Charset: "UTF-8" },
-        },
-      },
+    new SendRawEmailCommand({
+      Source: formatFrom(args.from, args.fromName),
+      Destinations: [args.to],
+      RawMessage: { Data: buildRawMime({ ...args, html }) },
     })
   );
 }
@@ -152,7 +159,7 @@ export async function sendViaResend(
   const resend = new Resend(apiKey);
   const from = formatFrom(args.from, args.fromName);
   const html = args.html || args.text.replace(/\n/g, "<br>");
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...AUTO_SUBMITTED_HEADERS };
   if (args.listUnsubscribeUrl) {
     headers["List-Unsubscribe"] = `<${args.listUnsubscribeUrl}>`;
     headers["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click";
@@ -165,7 +172,7 @@ export async function sendViaResend(
     html,
     text: args.text,
     ...(args.replyTo ? { replyTo: args.replyTo } : {}),
-    ...(Object.keys(headers).length ? { headers } : {}),
+    headers,
   });
   if (error) throw new Error(`Resend send failed: ${error.message}`);
 }

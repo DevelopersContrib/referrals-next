@@ -6,5 +6,7 @@ export {
   defaultFromEmail,
   sendViaSes,
   sendViaResend,
+  buildRawMime,
+  AUTO_SUBMITTED_HEADERS,
 } from "./send";
 export { createAppSendEmail } from "./create";

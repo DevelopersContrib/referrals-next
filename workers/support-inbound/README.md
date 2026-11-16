@@ -58,6 +58,20 @@ pnpm dev
   "fromName": "Customer",
   "subject": "Re: [RF-00042] Help",
   "textBody": "…",
-  "htmlBody": "…"
+  "htmlBody": "…",
+  "headers": { "auto-submitted": "auto-replied", "return-path": "<>" },
+  "envelopeFrom": "customer@example.com"
 }
 ```
+
+## Loop guard
+
+`headers` (only the loop-detection ones: auto-submitted, precedence, x-autoreply,
+x-autorespond, x-auto-response-suppress, list-id, list-unsubscribe, return-path) and
+`envelopeFrom` let the app drop bounces, auto-replies and list mail. Robots and our own
+addresses are dropped too (`src/lib/support-loop-guard.ts`); dropped mail still gets
+`200 { ignored: true, reason }` so the worker never bounces it back.
+
+Staff alerts go to `SUPPORT_STAFF_NOTIFY_EMAIL` (a human inbox that is **not** routed to
+this worker). If it isn't set, staff alerts are skipped. Each ticket sends at most 3
+automatic emails an hour and 10 a day.

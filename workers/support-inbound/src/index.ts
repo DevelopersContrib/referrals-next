@@ -18,6 +18,18 @@ export interface Env {
   SUPPORT_INBOUND_WEBHOOK_SECRET: string;
 }
 
+/** Headers the app uses to recognise automatic mail (see src/lib/support-loop-guard.ts). */
+const LOOP_HEADERS = [
+  "auto-submitted",
+  "precedence",
+  "x-autoreply",
+  "x-autorespond",
+  "x-auto-response-suppress",
+  "list-id",
+  "list-unsubscribe",
+  "return-path",
+];
+
 /** Minimal Email Workers surface (avoids requiring generated wrangler types). */
 interface EmailMessageLike {
   from: string;
@@ -58,6 +70,13 @@ export default {
       const textBody = parsed.text?.trim() || undefined;
       const htmlBody = parsed.html?.trim() || undefined;
 
+      // Loop-detection headers: the app drops bounces, auto-replies and list mail.
+      const headers: Record<string, string> = {};
+      for (const name of LOOP_HEADERS) {
+        const value = message.headers.get(name);
+        if (value !== null) headers[name] = value.slice(0, 1000);
+      }
+
       if (!fromEmail) {
         console.error("[support-inbound] no from address");
         message.setReject("Missing From");
@@ -78,6 +97,9 @@ export default {
           subject,
           textBody,
           htmlBody,
+          headers,
+          // Envelope sender; empty for bounces.
+          envelopeFrom: message.from ?? "",
         }),
       });
 

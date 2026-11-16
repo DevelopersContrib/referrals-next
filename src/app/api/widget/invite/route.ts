@@ -3,6 +3,14 @@ import { prisma } from "@/lib/prisma";
 import { brandMustShowBranding } from "@/lib/member-subscription";
 import { encryptShareCode } from "@/lib/encryption";
 import { sendEmail } from "@/lib/ses";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
+
+/** Invite emails per participant per hour (counted in the DB, so it holds across instances). */
+const INVITES_PER_PARTICIPANT_PER_HOUR = 10;
+/** Invite emails per IP per hour (best-effort, per instance). */
+const INVITES_PER_IP_PER_HOUR = 30;
+const HOUR = 3600_000;
+const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -23,20 +31,33 @@ export async function OPTIONS() {
  */
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    const { campaignId, participantId, emails } = body;
+    const body = await request.json().catch(() => null);
+    const campaignId = Number(body?.campaignId);
+    const participantId = Number(body?.participantId);
+    const emails = body?.emails;
 
-    if (!campaignId || !participantId || !emails || !Array.isArray(emails)) {
+    if (
+      !Number.isInteger(campaignId) ||
+      campaignId <= 0 ||
+      !Number.isInteger(participantId) ||
+      participantId <= 0 ||
+      !Array.isArray(emails)
+    ) {
       return NextResponse.json(
         { error: "campaignId, participantId, and emails[] are required" },
         { status: 400, headers: corsHeaders }
       );
     }
 
-    // Validate - max 10 emails per request
-    const validEmails = emails
-      .filter((e: string) => typeof e === "string" && e.includes("@"))
-      .slice(0, 10);
+    // Validate - max 10 distinct emails per request
+    const validEmails = [
+      ...new Set(
+        emails
+          .filter((e: unknown): e is string => typeof e === "string")
+          .map((e) => e.toLowerCase().trim())
+          .filter((e) => EMAIL_RE.test(e))
+      ),
+    ].slice(0, 10);
 
     if (validEmails.length === 0) {
       return NextResponse.json(
@@ -64,13 +85,29 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Rate limits: this endpoint is public (open CORS), so cap how much mail it can send.
+    const sentLastHour = await prisma.participants_invited_emails.count({
+      where: { participant_id: participantId, date_sent: { gte: new Date(Date.now() - HOUR) } },
+    });
+    const participantAllowance = Math.max(0, INVITES_PER_PARTICIPANT_PER_HOUR - sentLastHour);
+    const ip = clientIp(request);
+    const allowed = validEmails
+      .slice(0, participantAllowance)
+      .filter(() => rateLimit(`widget-invite:ip:${ip}`, INVITES_PER_IP_PER_HOUR, HOUR));
+    if (allowed.length === 0) {
+      return NextResponse.json(
+        { error: "Too many invites sent. Please try again later." },
+        { status: 429, headers: { ...corsHeaders, "Retry-After": "3600" } }
+      );
+    }
+
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://referrals.com";
     // Paid brands are white label: no Referrals.com line in their emails.
     const showBranding = await brandMustShowBranding(campaign.url_id).catch(() => true);
     const sent: string[] = [];
     const failed: string[] = [];
 
-    for (const email of validEmails) {
+    for (const email of allowed) {
       try {
         // Record the invited email
         const invitedRecord =
@@ -127,6 +164,8 @@ export async function POST(request: NextRequest) {
         success: true,
         sent: sent.length,
         failed: failed.length,
+        // Over the hourly limit: not sent this time.
+        skipped: validEmails.length - allowed.length,
         sentEmails: sent,
         failedEmails: failed,
       },

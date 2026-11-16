@@ -102,6 +102,15 @@ describe("notifySupportCustomerReply", () => {
     await notifySupportCustomerReply(7);
     expect(sendAppEmail).not.toHaveBeenCalled();
 
+    // admin@referrals.com (the chosen staff inbox): sent there, only as a staff alert.
+    vi.stubEnv("SUPPORT_STAFF_NOTIFY_EMAIL", "admin@referrals.com");
+    await notifySupportCustomerReply(7);
+    expect(sendAppEmail).toHaveBeenCalledTimes(1);
+    expect((sendAppEmail.mock.calls[0] as unknown as [{ to: string }])[0].to).toBe("admin@referrals.com");
+    expect(await sendTicketEmail(7, "autoresponder", mail("admin@referrals.com"))).toBe(false);
+    sendAppEmail.mockClear();
+    db.state.messages.length = 0;
+
     // A human inbox: sent there.
     vi.stubEnv("SUPPORT_STAFF_NOTIFY_EMAIL", "staff.person@gmail.com");
     await notifySupportCustomerReply(7);

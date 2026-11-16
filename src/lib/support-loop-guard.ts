@@ -120,12 +120,20 @@ let warnedNoStaffInbox = false;
 
 /**
  * Where staff notifications go: SUPPORT_STAFF_NOTIFY_EMAIL, a human inbox that is
- * NOT routed to the support worker. Never falls back to the support address; when
- * unset (or pointing at one of our routed domains) staff emails are skipped.
+ * NOT routed to the support worker (e.g. admin@referrals.com). Never the support
+ * sender itself, never a robot; when unset or unusable, staff emails are skipped.
+ * One of our own domains is allowed here because it's set on purpose, and our own
+ * mail that does land in the support worker is dropped on ingest anyway.
  */
 export function staffNotifyEmail(): string | null {
   const to = (process.env.SUPPORT_STAFF_NOTIFY_EMAIL || "").trim().toLowerCase();
-  const reason = to ? robotOrOwnAddressReason(to) : "unset";
+  let reason: string | null = null;
+  if (!to) reason = "unset";
+  else if (to === rfDefaultFromEmail().trim().toLowerCase()) reason = "is the routed support inbox";
+  else {
+    const r = robotOrOwnAddressReason(to);
+    if (r && !r.startsWith("own_address")) reason = r;
+  }
   if (reason) {
     if (!warnedNoStaffInbox) {
       warnedNoStaffInbox = true;

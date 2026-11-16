@@ -80,6 +80,10 @@ describe("staffNotifyEmail", () => {
     expect(staffNotifyEmail()).toBeNull();
     vi.stubEnv("SUPPORT_STAFF_NOTIFY_EMAIL", "support@referrals.com");
     expect(staffNotifyEmail()).toBeNull();
+    vi.stubEnv("SUPPORT_STAFF_NOTIFY_EMAIL", "mailer-daemon@gmail.com");
+    expect(staffNotifyEmail()).toBeNull();
+    vi.stubEnv("SUPPORT_STAFF_NOTIFY_EMAIL", "admin@referrals.com");
+    expect(staffNotifyEmail()).toBe("admin@referrals.com");
     vi.stubEnv("SUPPORT_STAFF_NOTIFY_EMAIL", "Staff.Person@gmail.com");
     expect(staffNotifyEmail()).toBe("staff.person@gmail.com");
     vi.unstubAllEnvs();

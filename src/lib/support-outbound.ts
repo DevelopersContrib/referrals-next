@@ -12,7 +12,7 @@
 import { prisma } from "@/lib/prisma";
 import type { AppSendEmailArgs } from "@contrib/mail";
 import { sendAppEmail } from "@/lib/mail-send";
-import { robotOrOwnAddressReason } from "@/lib/support-loop-guard";
+import { robotOrOwnAddressReason, staffNotifyEmail } from "@/lib/support-loop-guard";
 
 export const OUTBOUND_PER_HOUR = 3;
 export const OUTBOUND_PER_DAY = 10;
@@ -79,7 +79,9 @@ export async function sendTicketEmail(
   args: AppSendEmailArgs
 ): Promise<boolean> {
   try {
-    const blocked = robotOrOwnAddressReason(args.to);
+    // The configured staff inbox may be on our own domain (admin@referrals.com); nothing else is.
+    const toStaff = kind === "staff_notify" && args.to.trim().toLowerCase() === staffNotifyEmail();
+    const blocked = toStaff ? null : robotOrOwnAddressReason(args.to);
     if (blocked) {
       console.warn(`[support-outbound] ${kind} for ticket ${ticketId} not sent: ${blocked}`);
       return false;

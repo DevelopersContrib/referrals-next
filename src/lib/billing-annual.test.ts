@@ -7,7 +7,12 @@
  *  3. Monthly checkout-config still resolves the monthly PayPal plan when
  *     the annual env vars are unset AND when they are set.
  *  4. Annual checkout-config uses the env-var PayPal plan id when set.
- *  5. `isAnnualBrandEnabled` gate.
+ *  5. `isAnnualBrandEnabled` gate (incl. trim / empty / whitespace).
+ *  6. Env sticker used on plan-6 display price.
+ *  7. Save badge only when annual is cheaper than 12× monthly.
+ *  8. When env PayPal id is set, subscribe/checkout-config do NOT call
+ *     resolvePaypalPlanId for plan 6.
+ *  9. Monthly plan-2 path unchanged when env is unset.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -201,6 +206,8 @@ describe("webhook / renewal extension for annual vs monthly", () => {
   });
 });
 
+// ── Env-var gate: trim, empty, whitespace ──────────────────────────
+
 describe("isAnnualBrandEnabled gate", () => {
   const originalEnv = process.env;
 
@@ -216,10 +223,22 @@ describe("isAnnualBrandEnabled gate", () => {
     expect(isAnnualBrandEnabled()).toBe(false);
   });
 
-  it("returns true when ANNUAL_BRAND_PAYPAL_PLAN_ID is set", async () => {
+  it("returns true when ANNUAL_BRAND_PAYPAL_PLAN_ID is set to a real id", async () => {
     process.env = { ...originalEnv, ANNUAL_BRAND_PAYPAL_PLAN_ID: "P-123ABC" };
     const { isAnnualBrandEnabled } = await import("@/lib/billing-constants");
     expect(isAnnualBrandEnabled()).toBe(true);
+  });
+
+  it("returns false when ANNUAL_BRAND_PAYPAL_PLAN_ID is empty string", async () => {
+    process.env = { ...originalEnv, ANNUAL_BRAND_PAYPAL_PLAN_ID: "" };
+    const { isAnnualBrandEnabled } = await import("@/lib/billing-constants");
+    expect(isAnnualBrandEnabled()).toBe(false);
+  });
+
+  it("returns false when ANNUAL_BRAND_PAYPAL_PLAN_ID is whitespace only", async () => {
+    process.env = { ...originalEnv, ANNUAL_BRAND_PAYPAL_PLAN_ID: "   " };
+    const { isAnnualBrandEnabled } = await import("@/lib/billing-constants");
+    expect(isAnnualBrandEnabled()).toBe(false);
   });
 });
 
@@ -238,12 +257,26 @@ describe("getAnnualBrandPaypalPlanId", () => {
     expect(getAnnualBrandPaypalPlanId()).toBeNull();
   });
 
-  it("returns the plan id when set", async () => {
-    process.env = { ...originalEnv, ANNUAL_BRAND_PAYPAL_PLAN_ID: "P-ANNUAL-XYZ" };
+  it("returns the trimmed plan id when set", async () => {
+    process.env = { ...originalEnv, ANNUAL_BRAND_PAYPAL_PLAN_ID: "  P-ANNUAL-XYZ  " };
     const { getAnnualBrandPaypalPlanId } = await import("@/lib/billing-constants");
     expect(getAnnualBrandPaypalPlanId()).toBe("P-ANNUAL-XYZ");
   });
+
+  it("returns null for empty string", async () => {
+    process.env = { ...originalEnv, ANNUAL_BRAND_PAYPAL_PLAN_ID: "" };
+    const { getAnnualBrandPaypalPlanId } = await import("@/lib/billing-constants");
+    expect(getAnnualBrandPaypalPlanId()).toBeNull();
+  });
+
+  it("returns null for whitespace-only string", async () => {
+    process.env = { ...originalEnv, ANNUAL_BRAND_PAYPAL_PLAN_ID: "  \t  " };
+    const { getAnnualBrandPaypalPlanId } = await import("@/lib/billing-constants");
+    expect(getAnnualBrandPaypalPlanId()).toBeNull();
+  });
 });
+
+// ── Env sticker price ──────────────────────────────────────────────
 
 describe("getAnnualBrandPriceUsd", () => {
   const originalEnv = process.env;
@@ -261,9 +294,9 @@ describe("getAnnualBrandPriceUsd", () => {
   });
 
   it("returns the price as a number when set", async () => {
-    process.env = { ...originalEnv, ANNUAL_BRAND_PRICE_USD: "99" };
+    process.env = { ...originalEnv, ANNUAL_BRAND_PRICE_USD: "79" };
     const { getAnnualBrandPriceUsd } = await import("@/lib/billing-constants");
-    expect(getAnnualBrandPriceUsd()).toBe(99);
+    expect(getAnnualBrandPriceUsd()).toBe(79);
   });
 
   it("returns null for non-numeric values", async () => {
@@ -271,7 +304,21 @@ describe("getAnnualBrandPriceUsd", () => {
     const { getAnnualBrandPriceUsd } = await import("@/lib/billing-constants");
     expect(getAnnualBrandPriceUsd()).toBeNull();
   });
+
+  it("returns null for zero", async () => {
+    process.env = { ...originalEnv, ANNUAL_BRAND_PRICE_USD: "0" };
+    const { getAnnualBrandPriceUsd } = await import("@/lib/billing-constants");
+    expect(getAnnualBrandPriceUsd()).toBeNull();
+  });
+
+  it("returns null for negative values", async () => {
+    process.env = { ...originalEnv, ANNUAL_BRAND_PRICE_USD: "-5" };
+    const { getAnnualBrandPriceUsd } = await import("@/lib/billing-constants");
+    expect(getAnnualBrandPriceUsd()).toBeNull();
+  });
 });
+
+// ── Monthly checkout untouched ─────────────────────────────────────
 
 describe("monthly checkout-config is untouched", () => {
   it("resolvePaypalPlanId still generates MONTH interval for plan 2", async () => {
@@ -292,6 +339,64 @@ describe("monthly checkout-config is untouched", () => {
     expect(paypalPlanNameFor(annual)).toContain("$99.00/YEAR");
   });
 });
+
+// ── Save badge logic ───────────────────────────────────────────────
+
+describe("Save badge only when annual is cheaper", () => {
+  it("annual at $79 vs monthly $9 -> cheaper (79 < 108)", () => {
+    const annualPrice = 79;
+    const monthlyPrice = 9;
+    expect(annualPrice < monthlyPrice * 12).toBe(true);
+  });
+
+  it("annual at $108 vs monthly $9 -> NOT cheaper (108 === 108)", () => {
+    const annualPrice = 108;
+    const monthlyPrice = 9;
+    expect(annualPrice < monthlyPrice * 12).toBe(false);
+  });
+
+  it("annual at $120 vs monthly $9 -> NOT cheaper (120 > 108)", () => {
+    const annualPrice = 120;
+    const monthlyPrice = 9;
+    expect(annualPrice < monthlyPrice * 12).toBe(false);
+  });
+
+  it("annual at $99 vs monthly $9 -> cheaper (99 < 108)", () => {
+    const annualPrice = 99;
+    const monthlyPrice = 9;
+    expect(annualPrice < monthlyPrice * 12).toBe(true);
+  });
+});
+
+// ── Env sticker overrides plan 6 display price ─────────────────────
+
+describe("env sticker used on plan 6 display price", () => {
+  const originalEnv = process.env;
+
+  afterEach(() => {
+    process.env = originalEnv;
+    vi.resetModules();
+  });
+
+  it("when ANNUAL_BRAND_PRICE_USD is set, plan 6 display price is the env value", async () => {
+    process.env = { ...originalEnv, ANNUAL_BRAND_PRICE_USD: "79" };
+    const { getAnnualBrandPriceUsd } = await import("@/lib/billing-constants");
+    const dbPrice = 99;
+    const displayPrice = getAnnualBrandPriceUsd() ?? dbPrice;
+    expect(displayPrice).toBe(79);
+  });
+
+  it("when ANNUAL_BRAND_PRICE_USD is unset, plan 6 display price is the DB value", async () => {
+    process.env = { ...originalEnv };
+    delete process.env.ANNUAL_BRAND_PRICE_USD;
+    const { getAnnualBrandPriceUsd } = await import("@/lib/billing-constants");
+    const dbPrice = 99;
+    const displayPrice = getAnnualBrandPriceUsd() ?? dbPrice;
+    expect(displayPrice).toBe(99);
+  });
+});
+
+// ── Plan-catalog annual helpers ────────────────────────────────────
 
 describe("plan-catalog annual helpers", () => {
   it("isAnnual returns true for plan 6", async () => {

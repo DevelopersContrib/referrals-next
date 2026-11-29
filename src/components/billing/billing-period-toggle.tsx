@@ -10,6 +10,7 @@ type Props = {
   monthlyPrice: string;
   annualPrice: string;
   annualMonthlyEquiv: string;
+  annualIsCheaper: boolean;
   brandId: number | null;
   goLiveCampaignId: number | null;
 };
@@ -21,6 +22,7 @@ export function BillingPeriodToggle({
   monthlyPrice,
   annualPrice,
   annualMonthlyEquiv,
+  annualIsCheaper,
   brandId,
   goLiveCampaignId,
 }: Props) {
@@ -65,9 +67,11 @@ export function BillingPeriodToggle({
               : "border-gray-200 bg-white text-gray-700 hover:border-gray-300",
           )}
         >
-          <span className="absolute -top-2 right-2 rounded-full bg-green-500 px-2 py-0.5 text-[10px] font-bold text-white">
-            Save
-          </span>
+          {annualIsCheaper && (
+            <span className="absolute -top-2 right-2 rounded-full bg-green-500 px-2 py-0.5 text-[10px] font-bold text-white">
+              Save
+            </span>
+          )}
           <span className="block font-semibold">Annual</span>
           <span className="block text-xs text-gray-500">
             {annualPrice}/yr · ~{annualMonthlyEquiv}/mo

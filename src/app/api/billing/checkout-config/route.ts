@@ -11,6 +11,7 @@ import {
   WINBACK_PLAN_ID,
   BRAND_YEARLY_PLAN_ID,
   getAnnualBrandPaypalPlanId,
+  getAnnualBrandPriceUsd,
 } from "@/lib/billing-constants";
 import { resolveWinbackPaypalPlanId, memberHasUsedWinbackOffer } from "@/lib/billing-winback";
 
@@ -82,6 +83,11 @@ export async function GET(req: NextRequest) {
     goLiveParam != null && Number.isFinite(Number(goLiveParam))
       ? Number(goLiveParam)
       : null;
+  const quotedPrice =
+    plan.id === BRAND_YEARLY_PLAN_ID
+      ? (getAnnualBrandPriceUsd() ?? plan.price)
+      : plan.price;
+
   await logCheckoutEvent({
     attemptId,
     memberId,
@@ -91,7 +97,7 @@ export async function GET(req: NextRequest) {
     checkoutMode: "in_page",
     metadata: {
       currency: "USD",
-      price: plan.price,
+      price: quotedPrice,
       source: "billing_plan_page",
       ...(goLiveCampaign ? { goLiveCampaign } : {}),
     },
@@ -128,10 +134,10 @@ export async function GET(req: NextRequest) {
   let paypalPlanId: string | null;
   if (plan.id === WINBACK_PLAN_ID) {
     paypalPlanId = await resolveWinbackPaypalPlanId();
-  } else if (plan.id === BRAND_YEARLY_PLAN_ID) {
-    // Annual brand plan: use pre-created PayPal plan from env, or fall back to
-    // the standard auto-resolution pipeline for the existing plan-6 row.
-    paypalPlanId = getAnnualBrandPaypalPlanId() ?? await resolvePaypalPlanId(plan);
+  } else if (plan.id === BRAND_YEARLY_PLAN_ID && getAnnualBrandPaypalPlanId()) {
+    // Annual brand plan with pre-created PayPal plan: use the env id only.
+    // Never fall back to resolvePaypalPlanId (that would auto-create a plan).
+    paypalPlanId = getAnnualBrandPaypalPlanId();
   } else {
     paypalPlanId = await resolvePaypalPlanId(plan);
   }
@@ -153,6 +159,11 @@ export async function GET(req: NextRequest) {
     );
   }
 
+  const displayPrice =
+    plan.id === BRAND_YEARLY_PLAN_ID
+      ? (getAnnualBrandPriceUsd() ?? plan.price)
+      : plan.price;
+
   return NextResponse.json({
     attemptId,
     clientId,
@@ -161,7 +172,7 @@ export async function GET(req: NextRequest) {
     plan: {
       id: plan.id,
       name: plan.name,
-      price: plan.price,
+      price: displayPrice,
       unit: plan.unit,
       days: plan.days,
     },

@@ -42,15 +42,17 @@ export const PLAN_PUBLIC_NAME: Record<number, string> = {
  * Check at request time — never cache across requests.
  */
 export function isAnnualBrandEnabled(): boolean {
-  return Boolean(process.env.ANNUAL_BRAND_PAYPAL_PLAN_ID);
+  return getAnnualBrandPaypalPlanId() !== null;
 }
 
 /**
  * Pre-created PayPal billing-plan id for the annual brand subscription.
  * Returns null when the annual option is not configured.
+ * Empty / whitespace-only values are treated as unset.
  */
 export function getAnnualBrandPaypalPlanId(): string | null {
-  return process.env.ANNUAL_BRAND_PAYPAL_PLAN_ID ?? null;
+  const raw = (process.env.ANNUAL_BRAND_PAYPAL_PLAN_ID ?? "").trim();
+  return raw.length > 0 ? raw : null;
 }
 
 /**

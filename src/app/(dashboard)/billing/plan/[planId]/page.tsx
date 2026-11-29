@@ -36,8 +36,12 @@ export default async function PlanCheckoutPage({
   const plan = await prisma.plans.findUnique({ where: { id } });
   if (!plan) notFound();
 
-  const price = Number(plan.price ?? 0);
-  if (price <= 0) redirect("/billing");
+  const dbPrice = Number(plan.price ?? 0);
+  if (dbPrice <= 0) redirect("/billing");
+  // For plan 6 the env sticker overrides the DB price everywhere the buyer sees it.
+  const envSticker =
+    plan.id === BRAND_YEARLY_PLAN_ID ? getAnnualBrandPriceUsd() : null;
+  const price = envSticker ?? dbPrice;
   const unit = plan.unit || "month";
   const isPaid = true;
   const isWinback = plan.id === WINBACK_PLAN_ID;
@@ -98,31 +102,31 @@ export default async function PlanCheckoutPage({
 
   // Annual / monthly toggle: show when the annual env-var gate is on and the
   // current plan is a single-brand plan (monthly or yearly).
-  const showBillingToggle =
+  let showBillingToggle = false;
+  let monthlyPlan: { price: number } | null = null;
+  let annualPlan: { price: number } | null = null;
+
+  if (
     !isWinback &&
     isAnnualBrandEnabled() &&
-    (plan.id === BRAND_MONTHLY_PLAN_ID || plan.id === BRAND_YEARLY_PLAN_ID);
-
-  let monthlyPlan: { price: number } | null = null;
-  let annualPlan: { price: number; days: number } | null = null;
-  if (showBillingToggle) {
+    (plan.id === BRAND_MONTHLY_PLAN_ID || plan.id === BRAND_YEARLY_PLAN_ID)
+  ) {
     const otherPlanId =
       plan.id === BRAND_MONTHLY_PLAN_ID ? BRAND_YEARLY_PLAN_ID : BRAND_MONTHLY_PLAN_ID;
     const otherRow = await prisma.plans.findUnique({
       where: { id: otherPlanId },
       select: { price: true, days: true },
     });
-    if (plan.id === BRAND_MONTHLY_PLAN_ID) {
-      monthlyPlan = { price };
-      const envPrice = getAnnualBrandPriceUsd();
-      annualPlan = {
-        price: envPrice ?? Number(otherRow?.price ?? 99),
-        days: otherRow?.days ?? 365,
-      };
-    } else {
-      const envPrice = getAnnualBrandPriceUsd();
-      annualPlan = { price: envPrice ?? price, days: plan.days ?? 365 };
-      monthlyPlan = { price: Number(otherRow?.price ?? 9) };
+    // Only show the toggle when both plan rows exist with real prices.
+    if (otherRow && (otherRow.price ?? 0) > 0) {
+      if (plan.id === BRAND_MONTHLY_PLAN_ID) {
+        monthlyPlan = { price };
+        annualPlan = { price: envSticker ?? Number(otherRow.price) };
+      } else {
+        annualPlan = { price };
+        monthlyPlan = { price: Number(otherRow.price) };
+      }
+      showBillingToggle = true;
     }
   }
 
@@ -221,6 +225,7 @@ export default async function PlanCheckoutPage({
                   monthlyPrice={`$${monthlyPlan.price.toFixed(2)}`}
                   annualPrice={`$${annualPlan.price.toFixed(2)}`}
                   annualMonthlyEquiv={`$${(annualPlan.price / 12).toFixed(0)}`}
+                  annualIsCheaper={annualPlan.price < monthlyPlan.price * 12}
                   brandId={brand.id}
                   goLiveCampaignId={goLiveCampaignId}
                 />

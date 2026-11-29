@@ -141,8 +141,8 @@ export async function POST(req: NextRequest) {
     let paypalPlanId: string | null;
     if (plan.id === WINBACK_PLAN_ID) {
       paypalPlanId = await resolveWinbackPaypalPlanId();
-    } else if (plan.id === BRAND_YEARLY_PLAN_ID) {
-      paypalPlanId = getAnnualBrandPaypalPlanId() ?? await resolvePaypalPlanId(plan);
+    } else if (plan.id === BRAND_YEARLY_PLAN_ID && getAnnualBrandPaypalPlanId()) {
+      paypalPlanId = getAnnualBrandPaypalPlanId();
     } else {
       paypalPlanId = await resolvePaypalPlanId(plan);
     }

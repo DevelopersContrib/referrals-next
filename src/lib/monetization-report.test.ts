@@ -73,6 +73,11 @@ vi.mock("@/lib/support-types", () => ({
   RF_SITE: "referrals",
 }));
 
+vi.mock("@/lib/paypal", () => ({
+  getAccessToken: vi.fn(() => "test-token"),
+  getPayPalApiBaseUrl: vi.fn(() => "https://api-m.paypal.com"),
+}));
+
 // ── Tests ──────────────────────────────────────────────────────────
 
 describe("getMrr", () => {
@@ -151,6 +156,56 @@ describe("getPaypalCrossCheck", () => {
     const { getPaypalCrossCheck } = await import("@/lib/monetization-report");
     const result = await getPaypalCrossCheck();
     expect(result.available).toBe(false);
+  });
+
+  it("includes url_plan agreements and de-dupes by agreement id (url_plan wins)", async () => {
+    process.env = { ...originalEnv, PAYPAL_MODE: "live" };
+
+    // url_plan active rows (VNOC-excluded)
+    queryRawUnsafe
+      .mockResolvedValueOnce([
+        { paypal_agreement_id: "AGR-URL-1", payment_id: 2, member_id: 10 },
+        { paypal_agreement_id: "AGR-SHARED", payment_id: 2, member_id: 20 },
+      ])
+      // member_plan active rows
+      .mockResolvedValueOnce([
+        { paypal_agreement_id: "AGR-MP-1", payment_id: 3, member_id: 30 },
+        { paypal_agreement_id: "AGR-SHARED", payment_id: 2, member_id: 20 }, // duplicate
+      ]);
+
+    plansFindMany.mockResolvedValue([
+      { id: 2, price: 9, unit: "month", days: 30 },
+      { id: 3, price: 1999, unit: "year", days: 365 },
+    ]);
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(
+      async (input) => {
+        const url = typeof input === "string" ? input : (input as Request).url;
+        if (url.includes("/v1/billing/subscriptions/")) {
+          return new Response(JSON.stringify({ status: "ACTIVE" }), { status: 200 });
+        }
+        return new Response("Not found", { status: 404 });
+      },
+    );
+
+    const { getPaypalCrossCheck } = await import("@/lib/monetization-report");
+    const result = await getPaypalCrossCheck();
+
+    expect(result.available).toBe(true);
+    if (result.available) {
+      // AGR-URL-1 (url_plan), AGR-SHARED (url_plan wins), AGR-MP-1 (member_plan) = 3 total
+      expect(result.activeCount).toBe(3);
+      expect(result.fromUrlPlan.count).toBe(2); // AGR-URL-1 + AGR-SHARED
+      expect(result.fromMemberPlan.count).toBe(1); // AGR-MP-1 only
+    }
+
+    // Verify only 3 PayPal GETs, not 4 (AGR-SHARED de-duped)
+    const paypalCalls = fetchSpy.mock.calls.filter(
+      (c) => typeof c[0] === "string" && c[0].includes("/v1/billing/subscriptions/"),
+    );
+    expect(paypalCalls).toHaveLength(3);
+
+    fetchSpy.mockRestore();
   });
 });
 
@@ -295,11 +350,12 @@ describe("getSubscribersByPlanCounts", () => {
 describe("getSupportSummary", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("returns support ticket counts from support_tickets table", async () => {
+  it("returns support ticket counts including open (AI) from support_tickets table", async () => {
     supportTicketsCount
-      .mockResolvedValueOnce(3) // needsHuman
+      .mockResolvedValueOnce(3) // needsHuman (waiting_on_staff)
+      .mockResolvedValueOnce(7) // open
       .mockResolvedValueOnce(15) // replied
-      .mockResolvedValueOnce(20); // total
+      .mockResolvedValueOnce(25); // total
 
     const { getSupportSummary } = await import("@/lib/monetization-report");
     const result = await getSupportSummary();
@@ -307,8 +363,9 @@ describe("getSupportSummary", () => {
     expect(result.available).toBe(true);
     if (result.available) {
       expect(result.needsHuman).toBe(3);
+      expect(result.open).toBe(7);
       expect(result.replied).toBe(15);
-      expect(result.total).toBe(20);
+      expect(result.total).toBe(25);
     }
   });
 

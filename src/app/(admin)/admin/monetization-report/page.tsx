@@ -208,23 +208,54 @@ export default async function MonetizationReportPage() {
         </CardHeader>
         <CardContent>
           <Def>
-            Read-only GET of each active agreement from PayPal. Only runs when
+            Read-only GET of each active agreement from both url_plan (per-brand,
+            VNOC-excluded) and member_plan (account-level), de-duplicated by
+            agreement id (url_plan wins), admin/test excluded. Only runs when
             PAYPAL_MODE is &quot;live&quot;.
           </Def>
           {paypalCross.available ? (
-            <div className="mt-2 space-y-1">
-              <Metric
-                label="ACTIVE on PayPal"
-                value={fmt(paypalCross.activeCount)}
-              />
-              <Metric
-                label="Monthly sum (normalised)"
-                value={money(paypalCross.activeSum, { fractionDigits: 2 })}
-              />
+            <div className="mt-2 space-y-3">
+              <div className="grid grid-cols-2 gap-x-6 gap-y-1">
+                <Metric
+                  label="ACTIVE on PayPal (total)"
+                  value={fmt(paypalCross.activeCount)}
+                />
+                <Metric
+                  label="Monthly sum (normalised)"
+                  value={money(paypalCross.activeSum, { fractionDigits: 2 })}
+                />
+              </div>
+              <div className="rounded bg-muted/50 px-3 py-2 text-sm">
+                <p className="text-xs font-medium text-muted-foreground">
+                  Breakdown by source (for comparison with MRR):
+                </p>
+                <div className="mt-1 grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-4">
+                  <Metric
+                    label="url_plan"
+                    value={fmt(paypalCross.fromUrlPlan.count)}
+                  />
+                  <Metric
+                    label="url_plan sum"
+                    value={money(paypalCross.fromUrlPlan.sum, {
+                      fractionDigits: 2,
+                    })}
+                  />
+                  <Metric
+                    label="member_plan"
+                    value={fmt(paypalCross.fromMemberPlan.count)}
+                  />
+                  <Metric
+                    label="member_plan sum"
+                    value={money(paypalCross.fromMemberPlan.sum, {
+                      fractionDigits: 2,
+                    })}
+                  />
+                </div>
+              </div>
             </div>
           ) : (
             <p className="mt-2 rounded bg-muted px-3 py-1.5 text-sm text-muted-foreground">
-              Not checked — {paypalCross.reason}
+              Not checked -- {paypalCross.reason}
             </p>
           )}
         </CardContent>
@@ -553,31 +584,36 @@ export default async function MonetizationReportPage() {
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center gap-2 text-base">
             <LifeBuoy className="size-4 text-sky-600" />
-            Support Replied / Still Waiting
+            In-app Support Tickets (support_tickets, referrals site)
           </CardTitle>
         </CardHeader>
         <CardContent>
           {support.available ? (
             <>
               <Def>
-                Counts from support_tickets for the referrals site.
-                &quot;Needs reply&quot; = status waiting_on_staff.
-                &quot;Replied&quot; = waiting_on_contractor, resolved, or
-                closed.
+                Counts from the support_tickets table for the referrals site.
+                This is the in-app support inbox, not the AppChat queue.
               </Def>
-              <div className="mt-2 grid grid-cols-3 gap-x-6">
+              <div className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-4">
                 <Metric
-                  label="Needs reply"
+                  label="Needs reply (waiting_on_staff)"
                   value={fmt(support.needsHuman)}
                   warn={support.needsHuman > 0}
                 />
-                <Metric label="Replied" value={fmt(support.replied)} />
+                <Metric
+                  label="Open (default/AI)"
+                  value={fmt(support.open)}
+                />
+                <Metric
+                  label="Replied (waiting_on_contractor / resolved / closed)"
+                  value={fmt(support.replied)}
+                />
                 <Metric label="Total tickets" value={fmt(support.total)} />
               </div>
             </>
           ) : (
             <p className="text-sm text-muted-foreground">
-              Support is not wired on this page — {support.reason}
+              Support is not wired on this page -- {support.reason}
             </p>
           )}
         </CardContent>

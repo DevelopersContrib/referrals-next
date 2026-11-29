@@ -110,13 +110,24 @@ export async function getStrandedSubscribers(): Promise<{
 
 export type PaypalCrossCheck =
   | { available: false; reason: string }
-  | { available: true; activeCount: number; activeSum: number };
+  | {
+      available: true;
+      activeCount: number;
+      activeSum: number;
+      fromUrlPlan: { count: number; sum: number };
+      fromMemberPlan: { count: number; sum: number };
+    };
 
+/**
+ * Cross-check: GET each active PayPal agreement from both url_plan and
+ * member_plan (same sources as computeActiveMrr). url_plan wins on
+ * duplicate agreement ids. VNOC brands excluded from url_plan.
+ */
 export async function getPaypalCrossCheck(): Promise<PaypalCrossCheck> {
   if (process.env.PAYPAL_MODE !== "live") {
     return {
       available: false,
-      reason: `PAYPAL_MODE is "${process.env.PAYPAL_MODE ?? "(unset)"}" — cross-check requires live mode`,
+      reason: `PAYPAL_MODE is "${process.env.PAYPAL_MODE ?? "(unset)"}" -- cross-check requires live mode`,
     };
   }
 
@@ -127,44 +138,107 @@ export async function getPaypalCrossCheck(): Promise<PaypalCrossCheck> {
     const token = await getAccessToken();
     const baseUrl = getPayPalApiBaseUrl();
 
-    const activePlans = await prisma.member_plan.findMany({
-      where: { agreement_activate: { not: null }, agreement_cancel: null },
-      select: { paypal_agreement_id: true, payment_id: true },
-    });
+    const excludeIds = await getExcludedMemberIds();
 
-    const planIds = [
-      ...new Set(
-        activePlans
-          .map((p) => p.payment_id)
-          .filter((x): x is number => x != null),
+    // Same queries as computeActiveMrr in src/lib/mrr.ts
+    const [activeUrlPlans, activeMemberPlans] = await Promise.all([
+      prisma.$queryRawUnsafe<
+        { paypal_agreement_id: string | null; payment_id: number | null; member_id: number }[]
+      >(
+        `SELECT up.paypal_agreement_id, up.payment_id, up.member_id
+         FROM url_plan up
+         JOIN member_urls mu ON mu.id = up.url_id
+         WHERE up.agreement_activate IS NOT NULL
+           AND up.agreement_cancel IS NULL
+           AND (mu.in_vnoc = 0 OR mu.in_vnoc IS NULL)
+           AND mu.vnoc_id IS NULL`,
       ),
-    ];
-    const plans = planIds.length
-      ? await prisma.plans.findMany({
-          where: { id: { in: planIds } },
-          select: { id: true, price: true, unit: true, days: true },
-        })
-      : [];
+      prisma.$queryRawUnsafe<
+        { paypal_agreement_id: string | null; payment_id: number | null; member_id: number }[]
+      >(
+        `SELECT mp.paypal_agreement_id, mp.payment_id, mp.member_id
+         FROM member_plan mp
+         WHERE mp.agreement_activate IS NOT NULL
+           AND mp.agreement_cancel IS NULL`,
+      ),
+    ]);
+
+    const allPlanIds = new Set<number>();
+    for (const row of [...activeUrlPlans, ...activeMemberPlans]) {
+      if (row.payment_id) allPlanIds.add(row.payment_id);
+    }
+    const plans =
+      allPlanIds.size > 0
+        ? await prisma.plans.findMany({
+            where: { id: { in: [...allPlanIds] } },
+            select: { id: true, price: true, unit: true, days: true },
+          })
+        : [];
     const planMap = new Map<number, PlanPriceInfo>(
       plans.map((p) => [p.id, p]),
     );
 
-    let activeCount = 0;
-    let activeSum = 0;
+    const excludeSet = new Set(excludeIds);
+    const seen = new Set<string>();
 
-    for (const sub of activePlans) {
-      if (!sub.paypal_agreement_id) continue;
+    let urlPlanCount = 0;
+    let urlPlanSum = 0;
+    let memberPlanCount = 0;
+    let memberPlanSum = 0;
+
+    type AgreementSource = "url_plan" | "member_plan";
+    type SubToCheck = {
+      agreementId: string;
+      paymentId: number | null;
+      source: AgreementSource;
+    };
+
+    const toCheck: SubToCheck[] = [];
+
+    // url_plan first (wins on duplicates, same as MRR)
+    for (const row of activeUrlPlans) {
+      if (excludeSet.has(row.member_id)) continue;
+      if (!row.paypal_agreement_id) continue;
+      if (seen.has(row.paypal_agreement_id)) continue;
+      seen.add(row.paypal_agreement_id);
+      toCheck.push({
+        agreementId: row.paypal_agreement_id,
+        paymentId: row.payment_id,
+        source: "url_plan",
+      });
+    }
+    for (const row of activeMemberPlans) {
+      if (excludeSet.has(row.member_id)) continue;
+      if (!row.paypal_agreement_id) continue;
+      if (seen.has(row.paypal_agreement_id)) continue;
+      seen.add(row.paypal_agreement_id);
+      toCheck.push({
+        agreementId: row.paypal_agreement_id,
+        paymentId: row.payment_id,
+        source: "member_plan",
+      });
+    }
+
+    for (const sub of toCheck) {
       try {
         const res = await fetch(
-          `${baseUrl}/v1/billing/subscriptions/${sub.paypal_agreement_id}`,
+          `${baseUrl}/v1/billing/subscriptions/${sub.agreementId}`,
           { headers: { Authorization: `Bearer ${token}` } },
         );
         if (!res.ok) continue;
         const data = (await res.json()) as { status?: string };
         if (data.status === "ACTIVE") {
-          activeCount++;
-          const plan = sub.payment_id ? planMap.get(sub.payment_id) : undefined;
-          activeSum += plan ? monthlyPrice(plan) : 0;
+          const plan = sub.paymentId
+            ? planMap.get(sub.paymentId)
+            : undefined;
+          const mv = plan ? monthlyPrice(plan) : 0;
+          if (sub.source === "url_plan") {
+            urlPlanCount++;
+            urlPlanSum += mv;
+          } else {
+            memberPlanCount++;
+            memberPlanSum += mv;
+          }
         }
       } catch {
         // skip individual fetch failures
@@ -173,8 +247,16 @@ export async function getPaypalCrossCheck(): Promise<PaypalCrossCheck> {
 
     return {
       available: true,
-      activeCount,
-      activeSum: Math.round(activeSum * 100) / 100,
+      activeCount: urlPlanCount + memberPlanCount,
+      activeSum: Math.round((urlPlanSum + memberPlanSum) * 100) / 100,
+      fromUrlPlan: {
+        count: urlPlanCount,
+        sum: Math.round(urlPlanSum * 100) / 100,
+      },
+      fromMemberPlan: {
+        count: memberPlanCount,
+        sum: Math.round(memberPlanSum * 100) / 100,
+      },
     };
   } catch (err) {
     return {
@@ -599,14 +681,23 @@ export async function getSubscribersByPlanCounts(): Promise<
 // ---------------------------------------------------------------------------
 
 export type SupportSummary =
-  | { available: true; needsHuman: number; replied: number; total: number }
+  | {
+      available: true;
+      needsHuman: number;
+      open: number;
+      replied: number;
+      total: number;
+    }
   | { available: false; reason: string };
 
 export async function getSupportSummary(): Promise<SupportSummary> {
   try {
-    const [needsHuman, replied, total] = await Promise.all([
+    const [needsHuman, open, replied, total] = await Promise.all([
       prisma.support_tickets.count({
         where: { site: RF_SITE, status: "waiting_on_staff" },
+      }),
+      prisma.support_tickets.count({
+        where: { site: RF_SITE, status: "open" },
       }),
       prisma.support_tickets.count({
         where: {
@@ -616,7 +707,7 @@ export async function getSupportSummary(): Promise<SupportSummary> {
       }),
       prisma.support_tickets.count({ where: { site: RF_SITE } }),
     ]);
-    return { available: true, needsHuman, replied, total };
+    return { available: true, needsHuman, open, replied, total };
   } catch {
     return {
       available: false,

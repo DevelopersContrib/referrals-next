@@ -3,6 +3,10 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { PLAN_CATALOG_COPY, type CatalogPlan } from "@/lib/plan-catalog";
+import {
+  BRAND_YEARLY_PLAN_ID,
+  yearlyBrandDisplayPrice,
+} from "@/lib/billing-constants";
 import { HeroCampaignSlideshow } from "@/components/marketing/hero-campaign-slideshow";
 import { PublicPlanCatalog } from "@/components/marketing/public-plan-catalog";
 import { JsonLd } from "@/components/seo/json-ld";
@@ -434,7 +438,11 @@ export default async function HomePage() {
     prisma.plans.findMany({ orderBy: { id: "asc" } }),
   ]);
   const isLoggedIn = Boolean(session?.user?.id);
-  const catalogPlans = plans as CatalogPlan[];
+  const catalogPlans = (plans as CatalogPlan[]).map((p) =>
+    p.id === BRAND_YEARLY_PLAN_ID
+      ? { ...p, price: yearlyBrandDisplayPrice(p.price ?? 0) }
+      : p,
+  );
 
   const structuredData = {
     "@context": "https://schema.org",

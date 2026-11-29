@@ -4,10 +4,17 @@ import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeftIcon } from "lucide-react";
 import { PayPalCheckout } from "@/components/billing/paypal-checkout";
+import { BillingPeriodToggle } from "@/components/billing/billing-period-toggle";
 import { cn } from "@/lib/utils";
 import { getBrandEntitlement, getPrimaryCheckoutBrand } from "@/lib/member-subscription";
 import { publicPlanName, type CatalogPlan } from "@/lib/plan-catalog";
-import { WINBACK_PLAN_ID } from "@/lib/billing-constants";
+import {
+  WINBACK_PLAN_ID,
+  BRAND_MONTHLY_PLAN_ID,
+  BRAND_YEARLY_PLAN_ID,
+  isAnnualBrandEnabled,
+  yearlyBrandDisplayPrice,
+} from "@/lib/billing-constants";
 import { memberHasUsedWinbackOffer } from "@/lib/billing-winback";
 
 export default async function PlanCheckoutPage({
@@ -29,8 +36,13 @@ export default async function PlanCheckoutPage({
   const plan = await prisma.plans.findUnique({ where: { id } });
   if (!plan) notFound();
 
-  const price = Number(plan.price ?? 0);
-  if (price <= 0) redirect("/billing");
+  const dbPrice = Number(plan.price ?? 0);
+  if (dbPrice <= 0) redirect("/billing");
+  // For plan 6 the env sticker overrides the DB price everywhere the buyer sees it.
+  const price =
+    plan.id === BRAND_YEARLY_PLAN_ID
+      ? yearlyBrandDisplayPrice(dbPrice)
+      : dbPrice;
   const unit = plan.unit || "month";
   const isPaid = true;
   const isWinback = plan.id === WINBACK_PLAN_ID;
@@ -88,6 +100,36 @@ export default async function PlanCheckoutPage({
     "Public campaign pages and leaderboards",
     "Advanced analytics and performance charts",
   ];
+
+  // Annual / monthly toggle: show when the annual env-var gate is on and the
+  // current plan is a single-brand plan (monthly or yearly).
+  let showBillingToggle = false;
+  let monthlyPlan: { price: number } | null = null;
+  let annualPlan: { price: number } | null = null;
+
+  if (
+    !isWinback &&
+    isAnnualBrandEnabled() &&
+    (plan.id === BRAND_MONTHLY_PLAN_ID || plan.id === BRAND_YEARLY_PLAN_ID)
+  ) {
+    const otherPlanId =
+      plan.id === BRAND_MONTHLY_PLAN_ID ? BRAND_YEARLY_PLAN_ID : BRAND_MONTHLY_PLAN_ID;
+    const otherRow = await prisma.plans.findUnique({
+      where: { id: otherPlanId },
+      select: { price: true, days: true },
+    });
+    // Only show the toggle when both plan rows exist with real prices.
+    if (otherRow && (otherRow.price ?? 0) > 0) {
+      if (plan.id === BRAND_MONTHLY_PLAN_ID) {
+        monthlyPlan = { price };
+        annualPlan = { price: yearlyBrandDisplayPrice(Number(otherRow.price)) };
+      } else {
+        annualPlan = { price };
+        monthlyPlan = { price: Number(otherRow.price) };
+      }
+      showBillingToggle = true;
+    }
+  }
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-4xl space-y-5 pb-24 sm:pb-6">
@@ -176,6 +218,19 @@ export default async function PlanCheckoutPage({
         >
           {isPaid ? (
             <>
+              {showBillingToggle && monthlyPlan && annualPlan && (
+                <BillingPeriodToggle
+                  monthlyPlanId={BRAND_MONTHLY_PLAN_ID}
+                  annualPlanId={BRAND_YEARLY_PLAN_ID}
+                  activePlanId={plan.id}
+                  monthlyPrice={`$${monthlyPlan.price.toFixed(2)}`}
+                  annualPrice={`$${annualPlan.price.toFixed(2)}`}
+                  annualMonthlyEquiv={`$${(annualPlan.price / 12).toFixed(0)}`}
+                  annualIsCheaper={annualPlan.price < monthlyPlan.price * 12}
+                  brandId={brand.id}
+                  goLiveCampaignId={goLiveCampaignId}
+                />
+              )}
               <div className="mb-5 rounded-xl bg-gradient-to-br from-violet-500/10 to-rose-50/20 p-4">
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#926efb]">
                   Payment

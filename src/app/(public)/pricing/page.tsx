@@ -6,6 +6,10 @@ import { RoiCalculator } from "@/components/marketing/roi-calculator";
 import { JsonLd } from "@/components/seo/json-ld";
 import { auth } from "@/lib/auth";
 import { PLAN_CATALOG_COPY, type CatalogPlan } from "@/lib/plan-catalog";
+import {
+  BRAND_YEARLY_PLAN_ID,
+  yearlyBrandDisplayPrice,
+} from "@/lib/billing-constants";
 import { prisma } from "@/lib/prisma";
 import { faqPageJsonLd } from "@/lib/structured-data";
 
@@ -94,9 +98,14 @@ export default async function PricingPage() {
   const session = await auth();
   const isLoggedIn = Boolean(session?.user?.id);
 
-  const plans = (await prisma.plans.findMany({
+  const rawPlans = (await prisma.plans.findMany({
     orderBy: { id: "asc" },
   })) as CatalogPlan[];
+  const plans = rawPlans.map((p) =>
+    p.id === BRAND_YEARLY_PLAN_ID
+      ? { ...p, price: yearlyBrandDisplayPrice(p.price ?? 0) }
+      : p,
+  );
 
   const primaryCtaHref = isLoggedIn ? "/billing" : "/signup";
   const primaryCtaLabel = isLoggedIn ? "Choose a plan" : "Create account";

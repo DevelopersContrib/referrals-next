@@ -24,6 +24,7 @@ import {
   BRAND_MONTHLY_PLAN_ID,
   BRAND_YEARLY_PLAN_ID,
   PLAN_PUBLIC_NAME,
+  yearlyBrandDisplayPrice,
 } from "@/lib/billing-constants";
 
 export const metadata: Metadata = {
@@ -133,7 +134,7 @@ export default async function BrandBillingPage({ params }: Props) {
   }
   const priceOf = (id: number) => plans.find((p) => p.id === id)?.price ?? null;
   const monthly = priceOf(BRAND_MONTHLY_PLAN_ID) ?? 9;
-  const yearly = priceOf(BRAND_YEARLY_PLAN_ID) ?? 99;
+  const yearly = yearlyBrandDisplayPrice(priceOf(BRAND_YEARLY_PLAN_ID) ?? 99);
   const agency10 = priceOf(AGENCY_10_PLAN_ID) ?? 70;
   const agency50 = priceOf(AGENCY_50_PLAN_ID) ?? 350;
   const yearlySaving = Math.max(0, monthly * 12 - yearly);
@@ -267,7 +268,11 @@ export default async function BrandBillingPage({ params }: Props) {
           cancelled={coverage.cancelled}
           planId={coverage.planId}
           expiry={coverage.expiry}
-          price={priceOf(coverage.planId) ?? monthly}
+          price={
+            coverage.planId === BRAND_YEARLY_PLAN_ID
+              ? yearly
+              : (priceOf(coverage.planId) ?? monthly)
+          }
           yearlySaving={yearlySaving}
           switchToYearlyHref={coverage.planId === BRAND_MONTHLY_PLAN_ID ? "/billing" : null}
           participants={participants}
@@ -309,7 +314,11 @@ export default async function BrandBillingPage({ params }: Props) {
               title="Yearly"
               price={`$${yearly}`}
               unit="/year"
-              blurb={`About $${(yearly / 12).toFixed(2)} a month — one month free.`}
+              blurb={
+                yearlySaving > 0
+                  ? `About $${(yearly / 12).toFixed(2)} a month — save $${yearlySaving} vs monthly.`
+                  : `About $${(yearly / 12).toFixed(2)} a month, billed annually.`
+              }
               perks={[
                 yearlySaving > 0 ? `$${yearlySaving} less than paying monthly` : "Lowest price per month",
                 "Price locked for 12 months",

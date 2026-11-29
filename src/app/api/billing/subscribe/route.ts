@@ -8,7 +8,11 @@ import {
   newCheckoutAttemptId,
 } from "@/lib/billing-checkout-log";
 import { getPrimaryCheckoutBrand } from "@/lib/member-subscription";
-import { WINBACK_PLAN_ID } from "@/lib/billing-constants";
+import {
+  WINBACK_PLAN_ID,
+  BRAND_YEARLY_PLAN_ID,
+  getAnnualBrandPaypalPlanId,
+} from "@/lib/billing-constants";
 import { resolveWinbackPaypalPlanId, memberHasUsedWinbackOffer } from "@/lib/billing-winback";
 
 /**
@@ -134,9 +138,14 @@ export async function POST(req: NextRequest) {
     const returnUrl = `${appUrl}/api/billing/execute?planId=${planId}&attemptId=${attemptId}${brandId ? `&brandId=${brandId}` : ""}`;
     const cancelUrl = `${appUrl}/billing`;
 
-    const paypalPlanId = plan.id === WINBACK_PLAN_ID
-      ? await resolveWinbackPaypalPlanId()
-      : await resolvePaypalPlanId(plan);
+    let paypalPlanId: string | null;
+    if (plan.id === WINBACK_PLAN_ID) {
+      paypalPlanId = await resolveWinbackPaypalPlanId();
+    } else if (plan.id === BRAND_YEARLY_PLAN_ID && getAnnualBrandPaypalPlanId()) {
+      paypalPlanId = getAnnualBrandPaypalPlanId();
+    } else {
+      paypalPlanId = await resolvePaypalPlanId(plan);
+    }
     if (!paypalPlanId) {
       await logCheckoutEvent({
         attemptId,

@@ -19,6 +19,10 @@ import {
   formatPlanPrice,
   type CatalogPlan,
 } from "@/lib/plan-catalog";
+import {
+  BRAND_YEARLY_PLAN_ID,
+  yearlyBrandDisplayPrice,
+} from "@/lib/billing-constants";
 import { cn } from "@/lib/utils";
 
 type HumanBillingStatus = "trial" | "free" | "unpaid" | "paid" | "cancelled";
@@ -391,7 +395,12 @@ export default async function BillingPage({
         {/* Stack through 768 (lg starts at 1024); desktop keeps 2–3 cols */}
         <div className="w-full min-w-0 max-w-5xl space-y-10">
           {(() => {
-            const catalogPlans = paidCatalogPlans(plans as CatalogPlan[]);
+            const catalogPlans = paidCatalogPlans(plans as CatalogPlan[]).map(
+              (p) =>
+                p.id === BRAND_YEARLY_PLAN_ID
+                  ? { ...p, price: yearlyBrandDisplayPrice(p.price ?? 0) }
+                  : p,
+            );
             const { individuals, partners } = splitPlanAudiences(catalogPlans);
 
             return (

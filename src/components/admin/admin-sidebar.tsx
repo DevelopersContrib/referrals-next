@@ -37,6 +37,7 @@ const managementNav = [
 ];
 
 const billingNav = [
+  { title: "Monetization Report", href: "/admin/monetization-report" },
   { title: "Plans", href: "/admin/plans" },
   { title: "Subscriptions", href: "/admin/subscriptions" },
   { title: "Transactions", href: "/admin/payments" },

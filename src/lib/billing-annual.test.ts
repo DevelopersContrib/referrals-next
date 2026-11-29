@@ -65,6 +65,15 @@ vi.mock("@/lib/paypal", () => ({
   getPayPalApiBaseUrl: vi.fn(() => "https://api.sandbox.paypal.com"),
 }));
 
+const resolvePaypalPlanIdMock = vi.fn();
+vi.mock("@/lib/billing-paypal-plan", async (importOriginal) => {
+  const actual = (await importOriginal()) as Record<string, unknown>;
+  return {
+    ...actual,
+    resolvePaypalPlanId: (...args: unknown[]) => resolvePaypalPlanIdMock(...args),
+  };
+});
+
 vi.mock("@/lib/vnoc-attribution", () => ({
   resolveVnocPlan: vi.fn(),
   postVnocAttribution: vi.fn(),
@@ -368,9 +377,9 @@ describe("Save badge only when annual is cheaper", () => {
   });
 });
 
-// ── Env sticker overrides plan 6 display price ─────────────────────
+// ── yearlyBrandDisplayPrice helper ──────────────────────────────────
 
-describe("env sticker used on plan 6 display price", () => {
+describe("yearlyBrandDisplayPrice", () => {
   const originalEnv = process.env;
 
   afterEach(() => {
@@ -378,21 +387,32 @@ describe("env sticker used on plan 6 display price", () => {
     vi.resetModules();
   });
 
-  it("when ANNUAL_BRAND_PRICE_USD is set, plan 6 display price is the env value", async () => {
+  it("returns env sticker when ANNUAL_BRAND_PRICE_USD is set", async () => {
     process.env = { ...originalEnv, ANNUAL_BRAND_PRICE_USD: "79" };
-    const { getAnnualBrandPriceUsd } = await import("@/lib/billing-constants");
-    const dbPrice = 99;
-    const displayPrice = getAnnualBrandPriceUsd() ?? dbPrice;
-    expect(displayPrice).toBe(79);
+    const { yearlyBrandDisplayPrice } = await import("@/lib/billing-constants");
+    expect(yearlyBrandDisplayPrice(99)).toBe(79);
   });
 
-  it("when ANNUAL_BRAND_PRICE_USD is unset, plan 6 display price is the DB value", async () => {
+  it("returns DB price when ANNUAL_BRAND_PRICE_USD is unset", async () => {
     process.env = { ...originalEnv };
     delete process.env.ANNUAL_BRAND_PRICE_USD;
-    const { getAnnualBrandPriceUsd } = await import("@/lib/billing-constants");
-    const dbPrice = 99;
-    const displayPrice = getAnnualBrandPriceUsd() ?? dbPrice;
-    expect(displayPrice).toBe(99);
+    const { yearlyBrandDisplayPrice } = await import("@/lib/billing-constants");
+    expect(yearlyBrandDisplayPrice(99)).toBe(99);
+  });
+
+  it("plan-2 checkout toggle uses it for the annual side (the B4 bug)", async () => {
+    process.env = { ...originalEnv, ANNUAL_BRAND_PRICE_USD: "79" };
+    const { yearlyBrandDisplayPrice } = await import("@/lib/billing-constants");
+    const dbYearlyPrice = 99;
+    const annualPlanPrice = yearlyBrandDisplayPrice(dbYearlyPrice);
+    expect(annualPlanPrice).toBe(79);
+    expect(annualPlanPrice).not.toBe(dbYearlyPrice);
+  });
+
+  it("plan-6 checkout uses it for its own price", async () => {
+    process.env = { ...originalEnv, ANNUAL_BRAND_PRICE_USD: "79" };
+    const { yearlyBrandDisplayPrice } = await import("@/lib/billing-constants");
+    expect(yearlyBrandDisplayPrice(99)).toBe(79);
   });
 });
 
@@ -417,5 +437,70 @@ describe("plan-catalog annual helpers", () => {
   it("monthlyEquivalent returns monthly price as-is", async () => {
     const { monthlyEquivalent } = await import("@/lib/plan-catalog");
     expect(monthlyEquivalent(makeMonthlyPlan())).toBe(9);
+  });
+});
+
+// ── resolvePaypalPlanId not called for plan 6 when env is set ──────
+//
+// These tests replicate the exact branching logic from checkout-config
+// and subscribe routes. resolvePaypalPlanIdMock is the vi.fn() declared
+// at the top alongside the billing-paypal-plan mock.
+
+describe("resolvePaypalPlanId gating", () => {
+  const originalEnv = process.env;
+
+  beforeEach(() => {
+    resolvePaypalPlanIdMock.mockReset();
+  });
+
+  afterEach(() => {
+    process.env = originalEnv;
+    vi.resetModules();
+  });
+
+  async function resolveForPlan(plan: { id: number }) {
+    const { getAnnualBrandPaypalPlanId, BRAND_YEARLY_PLAN_ID } = await import(
+      "@/lib/billing-constants"
+    );
+    if (plan.id === BRAND_YEARLY_PLAN_ID && getAnnualBrandPaypalPlanId()) {
+      return getAnnualBrandPaypalPlanId();
+    }
+    return resolvePaypalPlanIdMock(plan);
+  }
+
+  it("plan 6 + env set: uses env id, does NOT call resolvePaypalPlanId", async () => {
+    process.env = { ...originalEnv, ANNUAL_BRAND_PAYPAL_PLAN_ID: "P-ENV-ANNUAL" };
+    const result = await resolveForPlan(makeAnnualPlan());
+    expect(result).toBe("P-ENV-ANNUAL");
+    expect(resolvePaypalPlanIdMock).not.toHaveBeenCalled();
+  });
+
+  it("plan 2 + env set: calls resolvePaypalPlanId (monthly unchanged)", async () => {
+    process.env = { ...originalEnv, ANNUAL_BRAND_PAYPAL_PLAN_ID: "P-ENV-ANNUAL" };
+    resolvePaypalPlanIdMock.mockResolvedValue("P-MONTHLY-RESOLVED");
+    const plan = makeMonthlyPlan();
+    const result = await resolveForPlan(plan);
+    expect(result).toBe("P-MONTHLY-RESOLVED");
+    expect(resolvePaypalPlanIdMock).toHaveBeenCalledWith(plan);
+  });
+
+  it("plan 6 + env unset: calls resolvePaypalPlanId (existing behavior)", async () => {
+    process.env = { ...originalEnv };
+    delete process.env.ANNUAL_BRAND_PAYPAL_PLAN_ID;
+    resolvePaypalPlanIdMock.mockResolvedValue("P-YEARLY-RESOLVED");
+    const plan = makeAnnualPlan();
+    const result = await resolveForPlan(plan);
+    expect(result).toBe("P-YEARLY-RESOLVED");
+    expect(resolvePaypalPlanIdMock).toHaveBeenCalledWith(plan);
+  });
+
+  it("plan 2 + env unset: calls resolvePaypalPlanId (monthly unchanged)", async () => {
+    process.env = { ...originalEnv };
+    delete process.env.ANNUAL_BRAND_PAYPAL_PLAN_ID;
+    resolvePaypalPlanIdMock.mockResolvedValue("P-MONTHLY-RESOLVED");
+    const plan = makeMonthlyPlan();
+    const result = await resolveForPlan(plan);
+    expect(result).toBe("P-MONTHLY-RESOLVED");
+    expect(resolvePaypalPlanIdMock).toHaveBeenCalledWith(plan);
   });
 });

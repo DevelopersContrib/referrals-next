@@ -65,3 +65,15 @@ export function getAnnualBrandPriceUsd(): number | null {
   const n = Number(raw);
   return Number.isFinite(n) && n > 0 ? n : null;
 }
+
+/**
+ * The yearly brand price the buyer should see: env sticker when set,
+ * otherwise the DB plan-6 price passed in.
+ *
+ * Every surface that shows the annual amount — plan checkout toggle,
+ * brand billing page, /billing catalog — should call this instead of
+ * inlining `getAnnualBrandPriceUsd() ?? dbPrice`.
+ */
+export function yearlyBrandDisplayPrice(dbYearlyPrice: number): number {
+  return getAnnualBrandPriceUsd() ?? dbYearlyPrice;
+}

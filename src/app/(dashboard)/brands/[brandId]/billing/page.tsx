@@ -24,7 +24,7 @@ import {
   BRAND_MONTHLY_PLAN_ID,
   BRAND_YEARLY_PLAN_ID,
   PLAN_PUBLIC_NAME,
-  getAnnualBrandPriceUsd,
+  yearlyBrandDisplayPrice,
 } from "@/lib/billing-constants";
 
 export const metadata: Metadata = {
@@ -134,8 +134,7 @@ export default async function BrandBillingPage({ params }: Props) {
   }
   const priceOf = (id: number) => plans.find((p) => p.id === id)?.price ?? null;
   const monthly = priceOf(BRAND_MONTHLY_PLAN_ID) ?? 9;
-  const yearlyDb = priceOf(BRAND_YEARLY_PLAN_ID) ?? 99;
-  const yearly = getAnnualBrandPriceUsd() ?? yearlyDb;
+  const yearly = yearlyBrandDisplayPrice(priceOf(BRAND_YEARLY_PLAN_ID) ?? 99);
   const agency10 = priceOf(AGENCY_10_PLAN_ID) ?? 70;
   const agency50 = priceOf(AGENCY_50_PLAN_ID) ?? 350;
   const yearlySaving = Math.max(0, monthly * 12 - yearly);

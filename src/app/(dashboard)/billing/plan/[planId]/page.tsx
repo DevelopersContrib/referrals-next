@@ -13,7 +13,7 @@ import {
   BRAND_MONTHLY_PLAN_ID,
   BRAND_YEARLY_PLAN_ID,
   isAnnualBrandEnabled,
-  getAnnualBrandPriceUsd,
+  yearlyBrandDisplayPrice,
 } from "@/lib/billing-constants";
 import { memberHasUsedWinbackOffer } from "@/lib/billing-winback";
 
@@ -39,9 +39,10 @@ export default async function PlanCheckoutPage({
   const dbPrice = Number(plan.price ?? 0);
   if (dbPrice <= 0) redirect("/billing");
   // For plan 6 the env sticker overrides the DB price everywhere the buyer sees it.
-  const envSticker =
-    plan.id === BRAND_YEARLY_PLAN_ID ? getAnnualBrandPriceUsd() : null;
-  const price = envSticker ?? dbPrice;
+  const price =
+    plan.id === BRAND_YEARLY_PLAN_ID
+      ? yearlyBrandDisplayPrice(dbPrice)
+      : dbPrice;
   const unit = plan.unit || "month";
   const isPaid = true;
   const isWinback = plan.id === WINBACK_PLAN_ID;
@@ -121,7 +122,7 @@ export default async function PlanCheckoutPage({
     if (otherRow && (otherRow.price ?? 0) > 0) {
       if (plan.id === BRAND_MONTHLY_PLAN_ID) {
         monthlyPlan = { price };
-        annualPlan = { price: envSticker ?? Number(otherRow.price) };
+        annualPlan = { price: yearlyBrandDisplayPrice(Number(otherRow.price)) };
       } else {
         annualPlan = { price };
         monthlyPlan = { price: Number(otherRow.price) };

@@ -7,7 +7,11 @@ import {
   newCheckoutAttemptId,
 } from "@/lib/billing-checkout-log";
 import { getPrimaryCheckoutBrand } from "@/lib/member-subscription";
-import { WINBACK_PLAN_ID } from "@/lib/billing-constants";
+import {
+  WINBACK_PLAN_ID,
+  BRAND_YEARLY_PLAN_ID,
+  getAnnualBrandPaypalPlanId,
+} from "@/lib/billing-constants";
 import { resolveWinbackPaypalPlanId, memberHasUsedWinbackOffer } from "@/lib/billing-winback";
 
 /**
@@ -121,9 +125,17 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  const paypalPlanId = plan.id === WINBACK_PLAN_ID
-    ? await resolveWinbackPaypalPlanId()
-    : await resolvePaypalPlanId(plan);
+  let paypalPlanId: string | null;
+  if (plan.id === WINBACK_PLAN_ID) {
+    paypalPlanId = await resolveWinbackPaypalPlanId();
+  } else if (plan.id === BRAND_YEARLY_PLAN_ID) {
+    // Annual brand plan: use pre-created PayPal plan from env, or fall back to
+    // the standard auto-resolution pipeline for the existing plan-6 row.
+    paypalPlanId = getAnnualBrandPaypalPlanId() ?? await resolvePaypalPlanId(plan);
+  } else {
+    paypalPlanId = await resolvePaypalPlanId(plan);
+  }
+
   if (!paypalPlanId) {
     await logCheckoutEvent({
       attemptId,

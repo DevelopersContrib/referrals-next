@@ -4,10 +4,17 @@ import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeftIcon } from "lucide-react";
 import { PayPalCheckout } from "@/components/billing/paypal-checkout";
+import { BillingPeriodToggle } from "@/components/billing/billing-period-toggle";
 import { cn } from "@/lib/utils";
 import { getBrandEntitlement, getPrimaryCheckoutBrand } from "@/lib/member-subscription";
 import { publicPlanName, type CatalogPlan } from "@/lib/plan-catalog";
-import { WINBACK_PLAN_ID } from "@/lib/billing-constants";
+import {
+  WINBACK_PLAN_ID,
+  BRAND_MONTHLY_PLAN_ID,
+  BRAND_YEARLY_PLAN_ID,
+  isAnnualBrandEnabled,
+  getAnnualBrandPriceUsd,
+} from "@/lib/billing-constants";
 import { memberHasUsedWinbackOffer } from "@/lib/billing-winback";
 
 export default async function PlanCheckoutPage({
@@ -88,6 +95,36 @@ export default async function PlanCheckoutPage({
     "Public campaign pages and leaderboards",
     "Advanced analytics and performance charts",
   ];
+
+  // Annual / monthly toggle: show when the annual env-var gate is on and the
+  // current plan is a single-brand plan (monthly or yearly).
+  const showBillingToggle =
+    !isWinback &&
+    isAnnualBrandEnabled() &&
+    (plan.id === BRAND_MONTHLY_PLAN_ID || plan.id === BRAND_YEARLY_PLAN_ID);
+
+  let monthlyPlan: { price: number } | null = null;
+  let annualPlan: { price: number; days: number } | null = null;
+  if (showBillingToggle) {
+    const otherPlanId =
+      plan.id === BRAND_MONTHLY_PLAN_ID ? BRAND_YEARLY_PLAN_ID : BRAND_MONTHLY_PLAN_ID;
+    const otherRow = await prisma.plans.findUnique({
+      where: { id: otherPlanId },
+      select: { price: true, days: true },
+    });
+    if (plan.id === BRAND_MONTHLY_PLAN_ID) {
+      monthlyPlan = { price };
+      const envPrice = getAnnualBrandPriceUsd();
+      annualPlan = {
+        price: envPrice ?? Number(otherRow?.price ?? 99),
+        days: otherRow?.days ?? 365,
+      };
+    } else {
+      const envPrice = getAnnualBrandPriceUsd();
+      annualPlan = { price: envPrice ?? price, days: plan.days ?? 365 };
+      monthlyPlan = { price: Number(otherRow?.price ?? 9) };
+    }
+  }
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-4xl space-y-5 pb-24 sm:pb-6">
@@ -176,6 +213,18 @@ export default async function PlanCheckoutPage({
         >
           {isPaid ? (
             <>
+              {showBillingToggle && monthlyPlan && annualPlan && (
+                <BillingPeriodToggle
+                  monthlyPlanId={BRAND_MONTHLY_PLAN_ID}
+                  annualPlanId={BRAND_YEARLY_PLAN_ID}
+                  activePlanId={plan.id}
+                  monthlyPrice={`$${monthlyPlan.price.toFixed(2)}`}
+                  annualPrice={`$${annualPlan.price.toFixed(2)}`}
+                  annualMonthlyEquiv={`$${(annualPlan.price / 12).toFixed(0)}`}
+                  brandId={brand.id}
+                  goLiveCampaignId={goLiveCampaignId}
+                />
+              )}
               <div className="mb-5 rounded-xl bg-gradient-to-br from-violet-500/10 to-rose-50/20 p-4">
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#926efb]">
                   Payment

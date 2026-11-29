@@ -24,3 +24,42 @@ export const PLAN_PUBLIC_NAME: Record<number, string> = {
   3: "Premium Unlimited",
   7: "Brand, monthly — $1 first month",
 };
+
+// ── Annual discount plan (REF-ANN-01) ──────────────────────────────
+//
+// The annual option is gated on ANNUAL_BRAND_PAYPAL_PLAN_ID being set.
+// When the env var is absent the annual toggle never renders and monthly
+// checkout is completely unchanged.
+//
+// Required env vars (set by Maida / Lee in Vercel + PayPal):
+//   ANNUAL_BRAND_PAYPAL_PLAN_ID  — PayPal billing-plan id for the annual
+//       brand subscription (YEAR interval, 1 cycle, price TBD).
+//   ANNUAL_BRAND_PRICE_USD       — sticker price shown in the UI, e.g. "99".
+//       Falls back to the DB `plans.price` for BRAND_YEARLY_PLAN_ID if unset.
+
+/**
+ * True when the operator has configured the annual discount option.
+ * Check at request time — never cache across requests.
+ */
+export function isAnnualBrandEnabled(): boolean {
+  return Boolean(process.env.ANNUAL_BRAND_PAYPAL_PLAN_ID);
+}
+
+/**
+ * Pre-created PayPal billing-plan id for the annual brand subscription.
+ * Returns null when the annual option is not configured.
+ */
+export function getAnnualBrandPaypalPlanId(): string | null {
+  return process.env.ANNUAL_BRAND_PAYPAL_PLAN_ID ?? null;
+}
+
+/**
+ * Sticker price for the annual brand plan, read from env.
+ * Returns null when not configured (the UI should read from the DB row).
+ */
+export function getAnnualBrandPriceUsd(): number | null {
+  const raw = process.env.ANNUAL_BRAND_PRICE_USD;
+  if (!raw) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}

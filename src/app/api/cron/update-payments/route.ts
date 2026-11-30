@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { authenticateCron } from "@/lib/api/helpers";
-import { getSubscription } from "@/lib/paypal";
+import { syncPaypalAgreement } from "@/lib/billing-activation";
 
 export async function GET(req: NextRequest) {
   if (!authenticateCron(req)) {
@@ -9,64 +9,50 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    // Get all active member plans with PayPal agreement IDs
-    const activePlans = await prisma.member_plan.findMany({
-      where: {
-        paypal_agreement_id: { not: null },
-        agreement_cancel: null,
-      },
-    });
+    const [memberPlans, urlPlans] = await Promise.all([
+      prisma.member_plan.findMany({
+        where: { paypal_agreement_id: { not: null }, agreement_cancel: null },
+        select: { paypal_agreement_id: true },
+      }),
+      prisma.url_plan.findMany({
+        where: { paypal_agreement_id: { not: null }, agreement_cancel: null },
+        select: { paypal_agreement_id: true },
+      }),
+    ]);
+
+    const agreementIds = [
+      ...new Set(
+        [...memberPlans, ...urlPlans]
+          .map((row) => row.paypal_agreement_id)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
 
     let updated = 0;
     let failed = 0;
+    let extended = 0;
 
-    for (const plan of activePlans) {
-      if (!plan.paypal_agreement_id) continue;
-
+    for (const agreementId of agreementIds) {
       try {
-        const agreement = await getSubscription(plan.paypal_agreement_id);
-        const status = String(agreement.status ?? "").toLowerCase();
-        if (!status) {
+        const result = await syncPaypalAgreement(agreementId);
+        if (!result.status) {
           failed++;
           continue;
         }
-
-        await prisma.member_payment.updateMany({
-          where: {
-            member_id: plan.member_id,
-            transaction_id: plan.paypal_agreement_id,
-          },
-          data: {
-            status:
-              status === "active"
-                ? "completed"
-                : status === "cancelled"
-                  ? "cancelled"
-                  : status,
-          },
-        });
-
-        if (status === "cancelled" || status === "suspended") {
-          await prisma.member_plan.update({
-            where: { id: plan.id },
-            data: {
-              agreement_cancel: new Date().toISOString(),
-            },
-          });
-        }
-
+        if (result.extended) extended++;
         updated++;
       } catch (err) {
-        console.error(`Failed to sync payment for plan ${plan.id}:`, err);
+        console.error(`Failed to sync PayPal agreement ${agreementId}:`, err);
         failed++;
       }
     }
 
     return NextResponse.json({
       success: true,
-      total_plans: activePlans.length,
+      total_plans: agreementIds.length,
       updated,
       failed,
+      extended,
     });
   } catch (error) {
     console.error("Update payments cron error:", error);

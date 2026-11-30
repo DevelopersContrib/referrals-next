@@ -12,6 +12,10 @@ import {
   logCheckoutEvent,
   newCheckoutAttemptId,
 } from "@/lib/billing-checkout-log";
+import {
+  paypalLastPaymentSyncId,
+  shouldApplyPaypalLastPayment,
+} from "@/lib/paypal-webhook-verify";
 
 export type ActivationFailure =
   | "missing_params"
@@ -453,4 +457,133 @@ export async function extendPaidSubscriptionPeriod(
     where: { id: memberPlan.member_id },
     data: { plan_expiry: newExpiry },
   });
+}
+
+type PaypalSubscriptionSnapshot = {
+  status?: string;
+  billing_info?: {
+    last_payment?: {
+      amount?: { value?: string; currency_code?: string };
+      time?: string;
+    };
+  };
+};
+
+/**
+ * Align DB with PayPal when webhooks were dropped: mark activate/cancel,
+ * and apply a missed renewal once (idempotent via member_payment.transaction_id).
+ */
+export async function syncPaypalAgreement(agreementId: string): Promise<{
+  status: string | null;
+  extended: boolean;
+  markedCancelled: boolean;
+}> {
+  const subscription = (await getSubscription(agreementId)) as PaypalSubscriptionSnapshot;
+  const status = String(subscription.status ?? "").toUpperCase();
+  if (!status) {
+    return { status: null, extended: false, markedCancelled: false };
+  }
+
+  const nowIso = new Date().toISOString();
+
+  if (status === "ACTIVE" || status === "APPROVED") {
+    await prisma.member_plan.updateMany({
+      where: { paypal_agreement_id: agreementId, agreement_activate: null },
+      data: { agreement_activate: nowIso },
+    });
+    await prisma.url_plan.updateMany({
+      where: { paypal_agreement_id: agreementId, agreement_activate: null },
+      data: { agreement_activate: nowIso },
+    });
+  }
+
+  if (status === "CANCELLED" || status === "SUSPENDED" || status === "EXPIRED") {
+    await prisma.member_plan.updateMany({
+      where: { paypal_agreement_id: agreementId, agreement_cancel: null },
+      data: { agreement_cancel: nowIso },
+    });
+    await prisma.url_plan.updateMany({
+      where: { paypal_agreement_id: agreementId, agreement_cancel: null },
+      data: { agreement_cancel: nowIso },
+    });
+    return { status, extended: false, markedCancelled: true };
+  }
+
+  const lastPaymentTime = subscription.billing_info?.last_payment?.time;
+  if (!lastPaymentTime) {
+    return { status, extended: false, markedCancelled: false };
+  }
+  const lastPaymentAt = new Date(lastPaymentTime);
+  if (Number.isNaN(lastPaymentAt.getTime())) {
+    return { status, extended: false, markedCancelled: false };
+  }
+
+  const memberPlan = await prisma.member_plan.findFirst({
+    where: { paypal_agreement_id: agreementId },
+    orderBy: { date_added: "asc" },
+    select: { member_id: true, date_added: true },
+  });
+  if (!memberPlan) {
+    return { status, extended: false, markedCancelled: false };
+  }
+
+  const syncId = paypalLastPaymentSyncId(agreementId, lastPaymentAt);
+  const alreadyLogged = await prisma.member_payment.findFirst({
+    where: {
+      member_id: memberPlan.member_id,
+      OR: [
+        { transaction_id: syncId },
+        {
+          datetime_created: {
+            gte: new Date(lastPaymentAt.getTime() - 86_400_000),
+            lte: new Date(lastPaymentAt.getTime() + 86_400_000),
+          },
+        },
+      ],
+    },
+    select: { id: true },
+  });
+
+  const brandStamp = await prisma.url_plan.findFirst({
+    where: { paypal_agreement_id: agreementId },
+    orderBy: { id: "desc" },
+    select: { url_id: true },
+  });
+  if (brandStamp?.url_id) {
+    const brand = await prisma.member_urls.findUnique({
+      where: { id: brandStamp.url_id },
+      select: { plan_expiry: true },
+    });
+    const expiry = brand?.plan_expiry ? new Date(brand.plan_expiry) : null;
+    if (expiry && expiry.getTime() > lastPaymentAt.getTime() + 20 * 86_400_000) {
+      return { status, extended: false, markedCancelled: false };
+    }
+  }
+
+  if (
+    !shouldApplyPaypalLastPayment({
+      activatedAt: memberPlan.date_added,
+      lastPaymentAt,
+      alreadyLogged: Boolean(alreadyLogged),
+    })
+  ) {
+    return { status, extended: false, markedCancelled: false };
+  }
+
+  const amount = parseFloat(subscription.billing_info?.last_payment?.amount?.value || "0");
+
+  await prisma.member_payment.create({
+    data: {
+      member_id: memberPlan.member_id,
+      amount: Number.isFinite(amount) ? amount : 0,
+      datetime_created: lastPaymentAt,
+      status: "completed",
+      transaction_id: syncId,
+      currency: subscription.billing_info?.last_payment?.amount?.currency_code || "USD",
+      url_id: brandStamp?.url_id ?? null,
+    },
+  });
+
+  await extendPaidSubscriptionPeriod(agreementId);
+  return { status, extended: true, markedCancelled: false };
 }

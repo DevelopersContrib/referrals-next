@@ -1,4 +1,8 @@
 import { ApiError, Client, Environment, OrdersController, LogLevel } from "@paypal/paypal-server-sdk";
+import {
+  buildVerifyWebhookSignatureBody,
+  webhookIdsFromEnv,
+} from "@/lib/paypal-webhook-verify";
 
 const client = new Client({
   clientCredentialsAuthCredentials: {
@@ -262,47 +266,116 @@ export interface PayPalWebhookHeaders {
   authAlgo: string;
 }
 
-export async function verifyWebhookSignature(
-  headers: PayPalWebhookHeaders,
-  webhookEvent: unknown
-): Promise<boolean> {
-  const webhookId = process.env.PAYPAL_WEBHOOK_ID;
-  if (!webhookId) {
-    console.error("PAYPAL_WEBHOOK_ID is not configured");
-    return false;
-  }
+let listedWebhookIdsCache: { at: number; ids: string[] } | null = null;
+const LISTED_WEBHOOK_IDS_TTL_MS = 10 * 60 * 1000;
 
+async function listPaypalWebhookIds(): Promise<string[]> {
+  const now = Date.now();
+  if (
+    listedWebhookIdsCache &&
+    now - listedWebhookIdsCache.at < LISTED_WEBHOOK_IDS_TTL_MS
+  ) {
+    return listedWebhookIdsCache.ids;
+  }
+  try {
+    const response = await paypalFetch(
+      "list_webhooks",
+      "/v1/notifications/webhooks",
+      {
+        headers: { Authorization: `Bearer ${await getAccessToken()}` },
+      },
+    );
+    if (!response.ok) return listedWebhookIdsCache?.ids ?? [];
+    const data = (await response.json()) as { webhooks?: { id?: string }[] };
+    const ids = (data.webhooks ?? [])
+      .map((w) => w.id?.trim())
+      .filter((id): id is string => Boolean(id));
+    listedWebhookIdsCache = { at: now, ids };
+    return ids;
+  } catch (error) {
+    console.error("[paypal] list webhooks failed:", error);
+    return listedWebhookIdsCache?.ids ?? [];
+  }
+}
+
+async function webhookIdsToTry(): Promise<string[]> {
+  const fromEnv = webhookIdsFromEnv();
+  const fromApi = await listPaypalWebhookIds();
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const id of [...fromEnv, ...fromApi]) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    ids.push(id);
+  }
+  return ids;
+}
+
+async function verifyWebhookSignatureWithId(
+  headers: PayPalWebhookHeaders,
+  rawEventJson: string,
+  webhookId: string,
+): Promise<boolean> {
   const response = await paypalFetch(
-    "verify_webhook", "/v1/notifications/verify-webhook-signature",
+    "verify_webhook",
+    "/v1/notifications/verify-webhook-signature",
     {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${await getAccessToken()}`,
       },
-      body: JSON.stringify({
-        auth_algo: headers.authAlgo,
-        cert_url: headers.certUrl,
-        transmission_id: headers.transmissionId,
-        transmission_sig: headers.transmissionSig,
-        transmission_time: headers.transmissionTime,
-        webhook_id: webhookId,
-        webhook_event: webhookEvent,
-      }),
-    }
+      body: buildVerifyWebhookSignatureBody(
+        {
+          authAlgo: headers.authAlgo,
+          certUrl: headers.certUrl,
+          transmissionId: headers.transmissionId,
+          transmissionSig: headers.transmissionSig,
+          transmissionTime: headers.transmissionTime,
+        },
+        webhookId,
+        rawEventJson,
+      ),
+    },
   );
 
-  if (!response.ok) {
-    console.error(
-      "PayPal webhook verification request failed:",
-      response.status,
-      await response.text()
-    );
-    return false;
-  }
+  if (!response.ok) return false;
 
   const data = (await response.json()) as { verification_status?: string };
   return data.verification_status === "SUCCESS";
+}
+
+/**
+ * Confirm this POST really came from PayPal. Tries PAYPAL_WEBHOOK_ID (and
+ * PAYPAL_WEBHOOK_IDS) first, then every webhook registered on the PayPal
+ * app — SALE.COMPLETED is often on a different webhook id than CREATED.
+ *
+ * `rawEventJson` must be the exact request body, not JSON.parse output.
+ */
+export async function verifyWebhookSignature(
+  headers: PayPalWebhookHeaders,
+  rawEventJson: string,
+): Promise<boolean> {
+  const ids = await webhookIdsToTry();
+  if (ids.length === 0) {
+    console.error("PAYPAL_WEBHOOK_ID is not configured");
+    return false;
+  }
+
+  for (const webhookId of ids) {
+    try {
+      if (await verifyWebhookSignatureWithId(headers, rawEventJson, webhookId)) {
+        return true;
+      }
+    } catch (error) {
+      console.error("[paypal] webhook verify attempt failed:", error);
+    }
+  }
+
+  console.error(
+    `[paypal] webhook signature not SUCCESS after ${ids.length} webhook id(s); mode=${process.env.PAYPAL_MODE ?? "unset"}`,
+  );
+  return false;
 }
 
 export async function getAccessToken(): Promise<string> {

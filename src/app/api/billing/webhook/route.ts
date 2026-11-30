@@ -62,7 +62,7 @@ export async function POST(req: NextRequest) {
         certUrl,
         authAlgo,
       },
-      body
+      rawBody,
     );
 
     if (!verified) {

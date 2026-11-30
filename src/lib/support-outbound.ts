@@ -51,6 +51,7 @@ async function markNeedsHuman(ticketId: number): Promise<void> {
   await prisma.support_tickets.updateMany({
     where: {
       id: ticketId,
+      status: { not: "spam" },
       OR: [{ escalation_reason: null }, { escalation_reason: { not: CAP_REASON } }],
     },
     data: {

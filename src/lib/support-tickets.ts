@@ -14,6 +14,7 @@ import {
   type SupportStatus,
 } from "@/lib/support-types";
 import { postVnocSupportCase, postVnocSupportResolved } from "@/lib/vnoc-attribution";
+import { supportSpamReason } from "@/lib/support-spam";
 
 export { SupportTicketError, AI_TURN_CAP };
 
@@ -29,6 +30,7 @@ export async function listPanelTickets(filters: {
 }) {
   const and: Record<string, unknown>[] = [siteWhere()];
   if (filters.status && isStatus(filters.status)) and.push({ status: filters.status });
+  else and.push({ status: { not: "spam" } });
   if (filters.source?.trim()) and.push({ source: filters.source.trim() });
 
   const q = filters.q?.trim();
@@ -43,11 +45,15 @@ export async function listPanelTickets(filters: {
     });
   }
 
-  return prisma.support_tickets.findMany({
-    where: { AND: and },
-    orderBy: { last_message_at: "asc" },
-    take: filters.take ?? 100,
-  });
+  const [tickets, spamCount] = await Promise.all([
+    prisma.support_tickets.findMany({
+      where: { AND: and },
+      orderBy: { last_message_at: "asc" },
+      take: filters.take ?? 500,
+    }),
+    prisma.support_tickets.count({ where: { ...siteWhere(), status: "spam" } }),
+  ]);
+  return { tickets, spamCount };
 }
 
 export async function getPanelTicket(id: number) {
@@ -76,7 +82,7 @@ export async function updatePanelTicket(
 ) {
   const existing = await prisma.support_tickets.findFirst({
     where: { id, ...siteWhere() },
-    select: { id: true, public_id: true, status: true },
+    select: { id: true, public_id: true, status: true, escalation_reason: true },
   });
   if (!existing) throw new SupportTicketError("Ticket not found", "not_found");
 
@@ -85,12 +91,19 @@ export async function updatePanelTicket(
   if (data.priority === "high" || data.priority === "normal") patch.priority = data.priority;
   if (data.assigned_admin_id !== undefined) patch.assigned_admin_id = data.assigned_admin_id;
   if (data.status && data.status !== "waiting_on_staff") patch.ai_handling = false;
+  if (data.status === "spam") {
+    patch.ai_handling = false;
+    if (!existing.status || existing.status !== "spam") {
+      patch.escalation_reason = "marked_spam";
+    }
+  }
 
   await prisma.support_tickets.update({ where: { id }, data: patch });
 
   if (
     existing.status !== "resolved" &&
     existing.status !== "closed" &&
+    existing.status !== "spam" &&
     (data.status === "resolved" || data.status === "closed")
   ) {
     void postVnocSupportResolved(`ticket:${existing.public_id}`);
@@ -148,7 +161,12 @@ export async function addStaffMessage(input: {
   const now = new Date();
 
   let nextStatus: SupportStatus = ticket.status as SupportStatus;
-  if (!isInternal && ticket.status !== "resolved" && ticket.status !== "closed") {
+  if (
+    !isInternal &&
+    ticket.status !== "resolved" &&
+    ticket.status !== "closed" &&
+    ticket.status !== "spam"
+  ) {
     nextStatus = "waiting_on_contractor";
   }
 
@@ -234,7 +252,7 @@ async function handleAiTurn(ticketId: number) {
       },
     },
   });
-  if (!ticket || !ticket.ai_handling) return;
+  if (!ticket || !ticket.ai_handling || ticket.status === "spam") return;
   // Loop guard: no AI turn (and no reply email) once the ticket hit its email cap.
   const { ticketOutboundBlocked } = await import("@/lib/support-outbound");
   if (await ticketOutboundBlocked(ticketId)) return;
@@ -338,7 +356,7 @@ async function memberTicketWhere(memberId: number) {
 export async function listMemberTickets(memberId: number) {
   const { where } = await memberTicketWhere(memberId);
   return prisma.support_tickets.findMany({
-    where,
+    where: { ...where, status: { not: "spam" } },
     orderBy: { last_message_at: "desc" },
     take: 100,
     select: {
@@ -467,7 +485,7 @@ export async function addMemberReply(input: {
     where: { ...where, public_id: input.publicId },
   });
   if (!ticket) throw new SupportTicketError("Ticket not found", "not_found");
-  if (ticket.status === "closed") {
+  if (ticket.status === "closed" || ticket.status === "spam") {
     throw new SupportTicketError("This ticket is closed", "validation");
   }
 
@@ -536,4 +554,99 @@ export async function escalateTicketByMember(memberId: number, publicId: string)
 
   await escalateTicket(ticket.id, "Member requested a human", true);
   return getMemberTicket(memberId, publicId);
+}
+
+function cleanTicketIds(ids: unknown): number[] {
+  const list = Array.isArray(ids) ? ids : [];
+  const seen = new Set<number>();
+  const out: number[] = [];
+  for (const raw of list) {
+    const id = Number(raw);
+    if (!Number.isFinite(id) || id <= 0 || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+    if (out.length >= 500) break;
+  }
+  return out;
+}
+
+export async function markPanelTicketsSpam(ids: unknown) {
+  const ticketIds = cleanTicketIds(ids);
+  if (!ticketIds.length) return { updated: 0 };
+  const result = await prisma.support_tickets.updateMany({
+    where: { id: { in: ticketIds }, ...siteWhere() },
+    data: {
+      status: "spam",
+      ai_handling: false,
+      escalation_reason: "marked_spam",
+    },
+  });
+  return { updated: result.count };
+}
+
+export async function deletePanelSpamTickets(ids: unknown) {
+  const ticketIds = cleanTicketIds(ids);
+  if (!ticketIds.length) return { deleted: 0 };
+  const spam = await prisma.support_tickets.findMany({
+    where: { id: { in: ticketIds }, ...siteWhere(), status: "spam" },
+    select: { id: true },
+  });
+  const spamIds = spam.map((t) => t.id);
+  if (!spamIds.length) return { deleted: 0 };
+  await prisma.$transaction([
+    prisma.support_ticket_messages.deleteMany({ where: { ticket_id: { in: spamIds } } }),
+    prisma.support_tickets.deleteMany({ where: { id: { in: spamIds } } }),
+  ]);
+  return { deleted: spamIds.length };
+}
+
+export async function scanPanelTicketsForSpam(ids?: unknown) {
+  const only = cleanTicketIds(ids);
+  const tickets = await prisma.support_tickets.findMany({
+    where: {
+      ...siteWhere(),
+      status: { notIn: ["spam", "resolved", "closed"] },
+      source: { not: "member_dashboard" },
+      ...(only.length ? { id: { in: only } } : {}),
+    },
+    select: {
+      id: true,
+      requester_email: true,
+      requester_name: true,
+      subject: true,
+      source: true,
+      messages: {
+        where: { is_internal: false },
+        orderBy: { id: "asc" },
+        take: 1,
+        select: { body: true },
+      },
+    },
+    take: 500,
+  });
+
+  const spamIds: number[] = [];
+  for (const ticket of tickets) {
+    const reason = supportSpamReason({
+      email: ticket.requester_email,
+      name: ticket.requester_name,
+      subject: ticket.subject,
+      body: ticket.messages[0]?.body ?? "",
+      source: ticket.source,
+    });
+    if (reason) spamIds.push(ticket.id);
+  }
+
+  if (spamIds.length) {
+    await prisma.support_tickets.updateMany({
+      where: { id: { in: spamIds } },
+      data: {
+        status: "spam",
+        ai_handling: false,
+        escalation_reason: "auto_spam",
+      },
+    });
+  }
+
+  return { scanned: tickets.length, marked: spamIds.length };
 }

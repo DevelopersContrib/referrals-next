@@ -154,7 +154,15 @@ export default function AdminSupportTicketPage() {
             <option value="waiting_on_contractor">Waiting on customer</option>
             <option value="resolved">Resolved</option>
             <option value="closed">Closed</option>
+            <option value="spam">Spam</option>
           </select>
+          <button
+            type="button"
+            onClick={() => setStatus("spam")}
+            className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-amber-500/30 text-sm text-amber-200 hover:bg-amber-950/40"
+          >
+            Mark as spam
+          </button>
           <button
             type="button"
             onClick={() => setStatus("resolved")}

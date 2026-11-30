@@ -28,6 +28,7 @@ export const SUPPORT_STATUSES = [
   "waiting_on_contractor",
   "resolved",
   "closed",
+  "spam",
 ] as const;
 
 export type SupportStatus = (typeof SUPPORT_STATUSES)[number];

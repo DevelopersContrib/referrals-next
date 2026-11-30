@@ -10,6 +10,7 @@ import { sendTicketEmail, ticketOutboundBlocked } from "@/lib/support-outbound";
 import { AI_TURN_CAP, RF_SITE } from "@/lib/support-types";
 import { queueAiTurn } from "@/lib/support-tickets";
 import { postVnocSupportCase } from "@/lib/vnoc-attribution";
+import { supportSpamReason } from "@/lib/support-spam";
 
 export { RF_SITE };
 
@@ -77,7 +78,14 @@ export async function createContactFormTicket(input: {
   const member = await resolveMember(email);
   const publicId = await allocateSupportPublicId();
   const now = new Date();
-  const useAi = aiEnabled();
+  const spamReason = supportSpamReason({
+    email,
+    name,
+    subject,
+    body,
+    source: "contact_form",
+  });
+  const useAi = !spamReason && aiEnabled();
 
   const ticket = await prisma.support_tickets.create({
     data: {
@@ -90,9 +98,10 @@ export async function createContactFormTicket(input: {
       subject,
       category: "other",
       priority: "normal",
-      status: useAi ? "open" : "waiting_on_staff",
+      status: spamReason ? "spam" : useAi ? "open" : "waiting_on_staff",
       ai_handling: useAi,
       ai_turn_count: 0,
+      escalation_reason: spamReason ? `auto_spam:${spamReason}` : null,
       last_message_at: now,
       messages: {
         create: {
@@ -104,6 +113,10 @@ export async function createContactFormTicket(input: {
       },
     },
   });
+
+  if (spamReason) {
+    return { publicId, ticketId: ticket.id };
+  }
 
   // Ops alert goes to the staff inbox, never back into the routed support inbox.
   const staffTo = staffNotifyEmail();
@@ -139,6 +152,7 @@ async function appendInboundToTicket(input: {
   ticket: {
     id: number;
     public_id: string;
+    status: string;
     ai_handling: boolean;
     ai_turn_count: number;
     escalated_at: Date | null;
@@ -152,9 +166,19 @@ async function appendInboundToTicket(input: {
   body: string;
 }): Promise<IngestResult> {
   const { ticket, memberId, fromEmail, fromName, body } = input;
+  const alreadySpam = ticket.status === "spam";
+  const inboundSpam = supportSpamReason({
+    email: fromEmail,
+    name: fromName,
+    subject: ticket.public_id,
+    body,
+    source: "inbound_email",
+  });
+  const markSpam = alreadySpam || Boolean(inboundSpam);
   // Past the email cap the message is still recorded, but nothing is sent (ticket goes to a human).
-  const capped = await ticketOutboundBlocked(ticket.id);
+  const capped = markSpam ? false : await ticketOutboundBlocked(ticket.id);
   const keepAi =
+    !markSpam &&
     !capped &&
     aiEnabled() &&
     !ticket.escalated_at &&
@@ -174,18 +198,21 @@ async function appendInboundToTicket(input: {
     prisma.support_tickets.update({
       where: { id: ticket.id },
       data: {
-        status: keepAi ? "open" : "waiting_on_staff",
+        status: markSpam ? "spam" : keepAi ? "open" : "waiting_on_staff",
         ai_handling: keepAi,
         last_message_at: new Date(),
         requester_email: ticket.requester_email || fromEmail,
         requester_name: ticket.requester_name || fromName,
         member_id: ticket.member_id ?? memberId,
+        ...(inboundSpam && !alreadySpam
+          ? { escalation_reason: `auto_spam:${inboundSpam}` }
+          : {}),
       },
     }),
   ]);
 
   // When capped, ticketOutboundBlocked already handed the ticket to a human: send nothing.
-  if (!capped) {
+  if (!markSpam && !capped) {
     if (keepAi) {
       queueAiTurn(ticket.id);
     } else {
@@ -259,7 +286,7 @@ export async function ingestInboundSupportEmail(input: {
     where: {
       site: RF_SITE,
       requester_email: fromEmail,
-      status: { in: ["open", "waiting_on_staff", "waiting_on_contractor"] },
+      status: { in: ["open", "waiting_on_staff", "waiting_on_contractor", "spam"] },
       last_message_at: { gte: new Date(Date.now() - 14 * 86400000) },
     },
     orderBy: { last_message_at: "desc" },
@@ -290,7 +317,15 @@ export async function ingestInboundSupportEmail(input: {
 
   const publicId = await allocateSupportPublicId();
   const now = new Date();
-  const useAi = aiEnabled();
+  const cleanSubject = subject.replace(/^Re:\s*/i, "").slice(0, 200) || "Inbound email";
+  const spamReason = supportSpamReason({
+    email: fromEmail,
+    name: fromName,
+    subject: cleanSubject,
+    body,
+    source: "inbound_email",
+  });
+  const useAi = !spamReason && aiEnabled();
   const ticket = await prisma.support_tickets.create({
     data: {
       public_id: publicId,
@@ -299,12 +334,13 @@ export async function ingestInboundSupportEmail(input: {
       requester_name: fromName,
       source: "inbound_email",
       site: RF_SITE,
-      subject: subject.replace(/^Re:\s*/i, "").slice(0, 200) || "Inbound email",
+      subject: cleanSubject,
       category: "other",
       priority: "normal",
-      status: useAi ? "open" : "waiting_on_staff",
+      status: spamReason ? "spam" : useAi ? "open" : "waiting_on_staff",
       ai_handling: useAi,
       ai_turn_count: 0,
+      escalation_reason: spamReason ? `auto_spam:${spamReason}` : null,
       last_message_at: now,
       messages: {
         create: {
@@ -316,6 +352,10 @@ export async function ingestInboundSupportEmail(input: {
       },
     },
   });
+
+  if (spamReason) {
+    return { publicId, created: true, ticketId: ticket.id };
+  }
 
   queueSupportAutoresponder(ticket.id, {
     name: fromName || "there",

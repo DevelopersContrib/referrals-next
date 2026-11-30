@@ -11,6 +11,7 @@ const STATUS_LABEL: Record<string, string> = {
   waiting_on_contractor: "Needs your reply",
   resolved: "Resolved",
   closed: "Closed",
+  spam: "Spam",
 };
 
 export default async function MemberSupportPage() {

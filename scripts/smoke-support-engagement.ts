@@ -63,7 +63,7 @@ async function main() {
   // 3) Support list
   console.log("\n3. Support inbox");
   try {
-    const tickets = await listPanelTickets({ take: 5 });
+    const { tickets } = await listPanelTickets({ take: 5 });
     pass("listPanelTickets", `${tickets.length} row(s)`);
   } catch (e) {
     fail("listPanelTickets", e instanceof Error ? e.message : String(e));

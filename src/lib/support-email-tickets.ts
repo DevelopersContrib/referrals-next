@@ -11,6 +11,10 @@ import { AI_TURN_CAP, RF_SITE } from "@/lib/support-types";
 import { queueAiTurn } from "@/lib/support-tickets";
 import { postVnocSupportCase } from "@/lib/vnoc-attribution";
 import { supportSpamReason } from "@/lib/support-spam";
+import {
+  formatSupportMessageBody,
+  htmlToSupportText,
+} from "@/lib/support-message-format";
 
 export { RF_SITE };
 
@@ -43,12 +47,7 @@ function escHtml(s: string): string {
 }
 
 function stripHtml(html: string): string {
-  return html
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .trim();
+  return htmlToSupportText(html);
 }
 
 async function resolveMember(email: string) {
@@ -246,6 +245,9 @@ export async function ingestInboundSupportEmail(input: {
   if (!fromEmail) throw new Error("fromEmail is required");
 
   const subject = (input.subject || "(no subject)").trim().slice(0, 200);
+  const body = formatSupportMessageBody(
+    input.textBody || stripHtml(input.htmlBody || "") || "(empty message)",
+  ).slice(0, 12000);
 
   // Loop guard: bounces, robots, auto-replies and our own mail never touch a ticket.
   const ignore = inboundIgnoreReason({
@@ -253,14 +255,12 @@ export async function ingestInboundSupportEmail(input: {
     subject,
     headers: input.headers,
     envelopeFrom: input.envelopeFrom,
+    body,
   });
   if (ignore) {
     console.warn(`[support-inbound] ignored ${fromEmail}: ${ignore}`);
     return { ignored: true, reason: ignore };
   }
-  const body = (input.textBody || stripHtml(input.htmlBody || "") || "(empty message)")
-    .trim()
-    .slice(0, 12000);
 
   const member = await resolveMember(fromEmail);
   const fromName =

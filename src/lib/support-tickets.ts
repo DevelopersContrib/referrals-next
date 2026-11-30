@@ -261,6 +261,26 @@ async function handleAiTurn(ticketId: number) {
     return;
   }
 
+  // Don't AI-clarify auto-acks / OOO that slipped past ingest (e.g. PetScripts-style).
+  const { automaticMessageReason } = await import("@/lib/support-loop-guard");
+  const lastHuman = [...ticket.messages]
+    .reverse()
+    .find((m) =>
+      ["customer", "email", "contractor", "requester"].includes(m.author_type),
+    );
+  const autoReason = automaticMessageReason({
+    subject: ticket.subject,
+    body: lastHuman?.body,
+  });
+  if (autoReason) {
+    await escalateTicket(
+      ticketId,
+      `auto_message_skipped_ai:${autoReason}`,
+      false,
+    );
+    return;
+  }
+
   let member = null;
   if (ticket.member_id) {
     member = await prisma.members.findUnique({
@@ -585,19 +605,62 @@ export async function markPanelTicketsSpam(ids: unknown) {
 }
 
 export async function deletePanelSpamTickets(ids: unknown) {
+  return deletePanelTickets(ids, { spamOnly: true });
+}
+
+/** Permanently delete selected tickets (and messages). Optionally restrict to spam. */
+export async function deletePanelTickets(
+  ids: unknown,
+  opts: { spamOnly?: boolean } = {},
+) {
   const ticketIds = cleanTicketIds(ids);
   if (!ticketIds.length) return { deleted: 0 };
-  const spam = await prisma.support_tickets.findMany({
-    where: { id: { in: ticketIds }, ...siteWhere(), status: "spam" },
+  const rows = await prisma.support_tickets.findMany({
+    where: {
+      id: { in: ticketIds },
+      ...siteWhere(),
+      ...(opts.spamOnly ? { status: "spam" } : {}),
+    },
     select: { id: true },
   });
-  const spamIds = spam.map((t) => t.id);
-  if (!spamIds.length) return { deleted: 0 };
+  const deleteIds = rows.map((t) => t.id);
+  if (!deleteIds.length) return { deleted: 0 };
   await prisma.$transaction([
-    prisma.support_ticket_messages.deleteMany({ where: { ticket_id: { in: spamIds } } }),
-    prisma.support_tickets.deleteMany({ where: { id: { in: spamIds } } }),
+    prisma.support_ticket_messages.deleteMany({
+      where: { ticket_id: { in: deleteIds } },
+    }),
+    prisma.support_tickets.deleteMany({ where: { id: { in: deleteIds } } }),
   ]);
-  return { deleted: spamIds.length };
+  return { deleted: deleteIds.length };
+}
+
+/** Bulk status / priority update for the admin inbox. */
+export async function bulkUpdatePanelTickets(
+  ids: unknown,
+  data: { status?: string; priority?: string },
+) {
+  const ticketIds = cleanTicketIds(ids);
+  if (!ticketIds.length) return { updated: 0 };
+
+  const patch: Record<string, unknown> = {};
+  if (data.status && isStatus(data.status)) {
+    patch.status = data.status;
+    if (data.status !== "waiting_on_staff") patch.ai_handling = false;
+    if (data.status === "spam") {
+      patch.ai_handling = false;
+      patch.escalation_reason = "marked_spam";
+    }
+  }
+  if (data.priority === "high" || data.priority === "normal") {
+    patch.priority = data.priority;
+  }
+  if (!Object.keys(patch).length) return { updated: 0 };
+
+  const result = await prisma.support_tickets.updateMany({
+    where: { id: { in: ticketIds }, ...siteWhere() },
+    data: patch,
+  });
+  return { updated: result.count };
 }
 
 export async function scanPanelTicketsForSpam(ids?: unknown) {

@@ -58,9 +58,19 @@ describe("inboundIgnoreReason: robots and our own mail are dropped", () => {
   });
 
   it("ignores bounce and out-of-office subjects", () => {
-    for (const subject of ["Undeliverable: hi", "Mail delivery failed: returning message", "Out of Office: back Monday", "Automatic reply: Re: RF-12"]) {
+    for (const subject of ["Undeliverable: hi", "Mail delivery failed: returning message", "Out of Office: back Monday", "Automatic reply: Re: RF-12", "Thanks for contacting PetScripts"]) {
       expect(inboundIgnoreReason({ fromEmail: "jane.doe@gmail.com", subject })).toBe("auto_subject");
     }
+  });
+
+  it("ignores customer-service auto-ack bodies without Auto-Submitted", () => {
+    expect(
+      inboundIgnoreReason({
+        ...human,
+        subject: "Re: [RF-439299] hello",
+        body: "Thanks for contacting PetScripts. One of our customer service team will get back to you as soon as possible.",
+      }),
+    ).toBe("auto_body");
   });
 
   it("lets a real person through", () => {

@@ -4,6 +4,8 @@ import {
   listPanelTickets,
   markPanelTicketsSpam,
   deletePanelSpamTickets,
+  deletePanelTickets,
+  bulkUpdatePanelTickets,
   scanPanelTicketsForSpam,
 } from "@/lib/support-tickets";
 
@@ -30,13 +32,29 @@ export async function POST(req: Request) {
   }
 
   try {
-    const body = (await req.json()) as { action?: string; ids?: unknown };
+    const body = (await req.json()) as {
+      action?: string;
+      ids?: unknown;
+      status?: string;
+      priority?: string;
+    };
     if (body.action === "mark_spam") {
       const result = await markPanelTicketsSpam(body.ids);
       return NextResponse.json(result);
     }
     if (body.action === "delete_spam") {
       const result = await deletePanelSpamTickets(body.ids);
+      return NextResponse.json(result);
+    }
+    if (body.action === "delete") {
+      const result = await deletePanelTickets(body.ids);
+      return NextResponse.json(result);
+    }
+    if (body.action === "set_status" || body.action === "bulk_update") {
+      const result = await bulkUpdatePanelTickets(body.ids, {
+        status: body.status,
+        priority: body.priority,
+      });
       return NextResponse.json(result);
     }
     if (body.action === "scan_spam") {

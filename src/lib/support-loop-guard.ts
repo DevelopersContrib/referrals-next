@@ -18,7 +18,11 @@ const ROBOT_LOCAL_RE =
 const ROBOT_DOMAINS = ["ppops.net", "amazonses.com"];
 
 const AUTO_SUBJECT_RE =
-  /^\s*(undeliverable|delivery status notification|mail delivery failed|returned mail|auto(matic)? ?reply|out of office)/i;
+  /^\s*(undeliverable|delivery status notification|mail delivery failed|returned mail|auto(matic)?[- ]?re(ply|sponse)|out of office|ooo\b|thanks for contacting|we (have )?received your)/i;
+
+/** Customer-service auto-ack bodies that lack proper Auto-Submitted headers. */
+const AUTO_BODY_RE =
+  /thanks for contacting[\s\S]{0,120}(customer service|support)|one of our (customer service|support) team will get back|this is an automated (reply|response|message)|we (have )?received your (email|message|request|enquiry|inquiry)/i;
 
 function domainOf(email: string): string {
   const at = email.lastIndexOf("@");
@@ -79,6 +83,8 @@ export function automaticMessageReason(input: {
   headers?: InboundHeaders;
   /** Envelope sender (MAIL FROM). Only checked when the worker sent it; "" or <> is a bounce. */
   envelopeFrom?: string;
+  /** Plain-text body snippet — catches CS auto-acks that omit Auto-Submitted. */
+  body?: string;
 }): string | null {
   const h = input.headers;
 
@@ -103,6 +109,7 @@ export function automaticMessageReason(input: {
   }
 
   if (input.subject && AUTO_SUBJECT_RE.test(input.subject)) return "auto_subject";
+  if (input.body && AUTO_BODY_RE.test(input.body.slice(0, 1200))) return "auto_body";
   return null;
 }
 
@@ -112,6 +119,7 @@ export function inboundIgnoreReason(input: {
   subject?: string;
   headers?: InboundHeaders;
   envelopeFrom?: string;
+  body?: string;
 }): string | null {
   return robotOrOwnAddressReason(input.fromEmail) ?? automaticMessageReason(input);
 }

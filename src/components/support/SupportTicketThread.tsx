@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { formatSupportMessageBody } from "@/lib/support-message-format";
 
 type Message = {
   id: number;
@@ -88,7 +89,7 @@ export default function SupportTicketThread({
               </time>
             </div>
             <div className="mt-2 whitespace-pre-wrap wrap-break-word text-sm leading-relaxed text-[#575962]">
-              {m.body}
+              {formatSupportMessageBody(m.body)}
             </div>
           </div>
         ))}

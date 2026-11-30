@@ -37,3 +37,42 @@ export async function domainTraffic(domain: string, period = "30d"): Promise<Dom
     return null;
   }
 }
+
+/**
+ * Pageviews for one path on a tracked domain (e.g. referrals.com +
+ * /p/slug/campaign/123). Uses GET /api/stats/pages. Returns null when the
+ * key is missing, the API fails, or the path is not in the top pages list.
+ */
+export async function pathPageviews(
+  domain: string,
+  path: string,
+  period = "90d",
+): Promise<number | null> {
+  const key = (process.env.VNOC_ANALYTICS_KEY || "").trim();
+  if (!key) return null;
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  try {
+    const res = await fetch(
+      `${BASE}/api/stats/pages?domain=${encodeURIComponent(domain)}&period=${encodeURIComponent(period)}`,
+      {
+        headers: { Authorization: `Bearer ${key}` },
+        next: { revalidate: 300 },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      },
+    );
+    if (!res.ok) return null;
+    const raw = (await res.json()) as {
+      pages?: { path?: string; pageviews?: number }[];
+    };
+    const pages = Array.isArray(raw.pages) ? raw.pages : [];
+    const hit = pages.find((p) => {
+      const pth = (p.path || "").replace(/\/$/, "") || "/";
+      const want = normalized.replace(/\/$/, "") || "/";
+      return pth === want;
+    });
+    if (!hit) return null;
+    return Number(hit.pageviews ?? 0);
+  } catch {
+    return null;
+  }
+}

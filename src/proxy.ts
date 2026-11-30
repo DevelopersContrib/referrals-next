@@ -145,6 +145,8 @@ export async function proxy(request: NextRequest) {
     "/api/webhooks/",
     // Public contact form → support ticket
     "/api/contacts",
+    // Footer / marketing live stats (no auth)
+    "/api/public",
     "/widget",
     "/blog/",
     "/lander",

@@ -10,6 +10,7 @@ import { isCampaignDesign, type CampaignDesignStyle } from "@/lib/analysis/campa
 import { isUnownedTrademarkBrand } from "@/lib/blocked-brands";
 import { poweredByHref } from "@/lib/powered-by";
 import { bodyTextToPlain } from "@/lib/body-text";
+import { pathPageviews } from "@/lib/vnoc-analytics";
 
 export type PublicCampaignBrand = {
   id: number;
@@ -58,6 +59,8 @@ export type PublicCampaignViewPayload = {
   designStyle: CampaignDesignStyle | null;
   isLive: boolean;
   ownerPreview: boolean;
+  /** Landing + widget views (impressions ledger, optionally boosted by VNOC). */
+  pageViews: number;
 };
 
 /** Newest brand wins when slugs collide (same domain, multiple member_urls). */
@@ -172,16 +175,25 @@ export async function fetchPublicCampaignViewData(
   const viewerId = session?.user?.id ? parseInt(session.user.id, 10) : 0;
   const ownerPreview = !isLive && viewerId > 0 && campaign.member_id === viewerId;
 
-  const participantCount = await prisma.campaign_participants.count({
-    where: { campaign_id: campaign.id },
-  });
+  const publicPath = `/p/${brand.slug || slug}/campaign/${campaign.id}`;
 
-  const topSharers = await prisma.participants_share.findMany({
-    where: { campaign_id: campaign.id },
-    orderBy: { clicks: "desc" },
-    take: 10,
-    select: { id: true, participant_id: true, clicks: true },
-  });
+  const [participantCount, topSharers, impressionRow, vnocViews] =
+    await Promise.all([
+      prisma.campaign_participants.count({
+        where: { campaign_id: campaign.id },
+      }),
+      prisma.participants_share.findMany({
+        where: { campaign_id: campaign.id },
+        orderBy: { clicks: "desc" },
+        take: 10,
+        select: { id: true, participant_id: true, clicks: true },
+      }),
+      prisma.campaign_widget_impressions_count.findFirst({
+        where: { campaign_id: campaign.id },
+        select: { views: true },
+      }),
+      pathPageviews("referrals.com", publicPath, "90d"),
+    ]);
 
   const topSharerIds = topSharers.map((s) => s.participant_id);
   // participants_share.participant_id stores campaign_participants.id (not global participants.id)
@@ -202,6 +214,8 @@ export async function fetchPublicCampaignViewData(
   }
 
   const totalClicks = topSharers.reduce((sum, s) => sum + (s.clicks || 0), 0);
+  const impressionViews = Number(impressionRow?.views ?? 0);
+  const pageViews = Math.max(impressionViews, vnocViews ?? 0);
   const look = kindLook(suggestion?.kind);
   const payload = readSuggestionPayload(suggestion?.payload);
   const accent = suggestion?.kind
@@ -243,6 +257,7 @@ export async function fetchPublicCampaignViewData(
     designStyle: isCampaignDesign(payload.designStyle) ? payload.designStyle : null,
     isLive,
     ownerPreview,
+    pageViews,
   };
 }
 

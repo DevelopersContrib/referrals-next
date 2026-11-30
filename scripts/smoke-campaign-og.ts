@@ -69,6 +69,7 @@ function mockPayload(heroImageUrl: string | null): PublicCampaignViewPayload {
     designStyle: "hero",
     isLive: true,
     ownerPreview: false,
+    pageViews: 0,
     poweredByHref: null,
   };
 }

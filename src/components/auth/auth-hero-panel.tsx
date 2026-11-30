@@ -1,42 +1,130 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import type { SocialProofStats } from "@/lib/social-proof";
+import { cn } from "@/lib/utils";
 
 const LOGO_URL =
   "https://d1p6j71028fbjm.cloudfront.net/logos/logo-new-referral-1.png";
 
 function formatInt(value: number) {
+  if (value >= 1_000_000) {
+    return `${(value / 1_000_000).toFixed(value >= 10_000_000 ? 0 : 1)}M`;
+  }
+  if (value >= 10_000) return `${Math.round(value / 1000)}k`;
   return value.toLocaleString("en-US");
 }
 
+export type AuthHeroStats = SocialProofStats & {
+  impressions?: number;
+  participants?: number;
+};
+
+function useCountUp(target: number, durationMs = 1400) {
+  const [value, setValue] = useState(0);
+  useEffect(() => {
+    if (target <= 0) {
+      setValue(0);
+      return;
+    }
+    let frame = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / durationMs);
+      const eased = 1 - (1 - t) ** 3;
+      setValue(Math.round(target * eased));
+      if (t < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [target, durationMs]);
+  return value;
+}
+
 /**
- * The right-hand value panel shown on auth pages (signup / signin).
- * Presentational only — pass live stats from the server page.
+ * Interactive FOMO panel for signup / signin.
+ * Lead with impressions (millions) — never the weak ~20k share-row count.
  */
 export function AuthHeroPanel({
   stats,
   variant = "signup",
 }: {
-  stats: SocialProofStats;
+  stats: AuthHeroStats;
   variant?: "signup" | "signin";
 }) {
   const headline =
     variant === "signup"
-      ? "Turn every customer into your next one."
+      ? "Your competitors’ customers are already sharing."
       : "Welcome back to your growth engine.";
 
   const subline =
     variant === "signup"
-      ? "Launch a referral program your customers actually want to share — in minutes."
+      ? "Set up free in minutes. The network already runs millions of referral views — join them."
       : "Pick up right where you left off and keep the referrals rolling in.";
 
+  const impressions = Math.max(0, stats.impressions ?? 0);
+  const participants = Math.max(0, stats.participants ?? 0);
+  const brands = Math.max(0, stats.brands);
+
+  const animatedImpressions = useCountUp(impressions);
+  const animatedBrands = useCountUp(brands);
+  const animatedParticipants = useCountUp(participants);
+  const animatedWeekly = useCountUp(Math.max(0, stats.weeklyCampaigns));
+
+  const feedLines = [
+    impressions > 0
+      ? `${formatInt(impressions)} referral impressions across the network`
+      : "Referral widgets are getting views across the network",
+    brands > 0
+      ? `${formatInt(brands)} brands already on Referrals.com`
+      : "Website owners are launching referral programs",
+    participants > 0
+      ? `${formatInt(participants)} people sharing and inviting`
+      : "Participants are inviting friends right now",
+    stats.weeklyCampaigns > 0
+      ? `${formatInt(stats.weeklyCampaigns)} campaigns launched this week`
+      : "Fresh campaigns are going live this week",
+    stats.recentSignups > 0
+      ? `${formatInt(stats.recentSignups)} people joined in the last 30 minutes`
+      : "New accounts are being created right now",
+    "Setup is free — publish when you’re ready for $9/mo",
+  ];
+
+  const [feedIndex, setFeedIndex] = useState(0);
+  const [pulse, setPulse] = useState(true);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setFeedIndex((i) => (i + 1) % feedLines.length);
+      setPulse(true);
+    }, 3200);
+    return () => window.clearInterval(timer);
+  }, [feedLines.length]);
+
+  useEffect(() => {
+    if (!pulse) return;
+    const t = window.setTimeout(() => setPulse(false), 600);
+    return () => window.clearTimeout(t);
+  }, [pulse, feedIndex]);
+
   return (
-    <div className="relative hidden overflow-hidden bg-gradient-to-br from-[#FF5C62] via-[#d24a86] to-[#926efb] lg:flex lg:flex-col lg:justify-between lg:p-12">
-      {/* soft glows */}
-      <div className="pointer-events-none absolute -left-16 top-10 h-72 w-72 rounded-full bg-white/15 blur-3xl" />
-      <div className="pointer-events-none absolute -right-10 bottom-10 h-80 w-80 rounded-full bg-[#926efb]/40 blur-3xl" />
+    <div className="relative hidden overflow-hidden bg-[#140e10] lg:flex lg:flex-col lg:justify-between lg:p-12">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_70%_50%_at_20%_0%,rgba(255,92,98,0.45),transparent_55%)]"
+      />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_50%_40%_at_90%_90%,rgba(146,110,251,0.28),transparent_50%)]"
+      />
 
       <div className="relative">
-        <div className="flex h-11 w-fit items-center rounded-xl bg-white/95 px-4 py-2 shadow-sm">
+        <Link
+          href="/"
+          className="flex h-11 w-fit items-center rounded-xl bg-white px-4 py-2 shadow-sm transition hover:bg-white/95"
+        >
           <Image
             src={LOGO_URL}
             alt="Referrals.com"
@@ -45,80 +133,100 @@ export function AuthHeroPanel({
             unoptimized
             className="h-6 w-auto object-contain"
           />
-        </div>
+        </Link>
+
+        <p className="mt-8 inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200">
+          <span className="relative flex size-2">
+            <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-300 opacity-75" />
+            <span className="relative inline-flex size-2 rounded-full bg-emerald-400" />
+          </span>
+          Live on the network
+        </p>
 
         <h2
-          className="mt-10 text-4xl font-bold leading-tight tracking-tight text-white"
+          className="mt-5 text-4xl font-bold leading-tight tracking-tight text-white xl:text-5xl"
           style={{ fontFamily: "var(--font-dosis), sans-serif" }}
         >
           {headline}
         </h2>
-        <p className="mt-4 max-w-md text-base text-white/85">{subline}</p>
+        <p className="mt-4 max-w-md text-base leading-relaxed text-white/75">
+          {subline}
+        </p>
 
-        <div className="mt-8 flex flex-wrap gap-2 text-xs font-medium text-white/90">
-          <span className="rounded-full border border-white/25 bg-white/10 px-3 py-1.5 backdrop-blur">
+        {/* Hero FOMO number — impressions only (the millions) */}
+        {impressions > 0 ? (
+          <div className="mt-8 rounded-2xl border border-white/15 bg-white/10 px-5 py-5 backdrop-blur">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-white/65">
+              Network impressions
+            </p>
+            <p className="mt-1 text-5xl font-bold tabular-nums tracking-tight text-white xl:text-6xl">
+              {formatInt(animatedImpressions)}
+            </p>
+            <p className="mt-1 text-sm text-white/70">
+              Widget & campaign views tracked on Referrals.com
+            </p>
+          </div>
+        ) : null}
+
+        <div className="mt-6 flex flex-wrap gap-2 text-xs font-medium text-white/90">
+          <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1.5 backdrop-blur">
             Free to start
           </span>
-          <span className="rounded-full border border-white/25 bg-white/10 px-3 py-1.5 backdrop-blur">
+          <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1.5 backdrop-blur">
             No credit card
           </span>
-          <span className="rounded-full border border-white/25 bg-white/10 px-3 py-1.5 backdrop-blur">
-            Launch in 10 minutes
+          <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1.5 backdrop-blur">
+            $9/mo when you publish
           </span>
         </div>
       </div>
 
-      {/* Testimonial */}
-      <div className="relative mt-10">
-        <div className="rounded-2xl border border-white/20 bg-white/10 p-6 backdrop-blur">
-          <div className="flex text-amber-300">
-            {[...Array(5)].map((_, i) => (
-              <svg key={i} className="h-4 w-4" fill="currentColor" viewBox="0 0 20 20">
-                <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-              </svg>
-            ))}
-          </div>
-          <p className="mt-3 text-sm leading-relaxed text-white">
-            &ldquo;Photostream needed a way to increase signups. Referrals.com
-            turned out to be one of the best referral campaign builders we have
-            used.&rdquo;
-          </p>
-          <div className="mt-4 flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-xs font-bold text-[#d24a86]">
-              CA
-            </span>
-            <div>
-              <p className="text-sm font-semibold text-white">Charwin Arbuleche</p>
-              <p className="text-xs text-white/70">Founder, Photostream</p>
+      <div className="relative mt-10 space-y-5">
+        <div className="grid grid-cols-3 gap-3">
+          {[
+            { label: "Brands", value: formatInt(animatedBrands) },
+            { label: "Participants", value: formatInt(animatedParticipants) },
+            { label: "This week", value: formatInt(animatedWeekly) },
+          ].map((s) => (
+            <div
+              key={s.label}
+              className="rounded-2xl border border-white/15 bg-white/10 px-3 py-3 backdrop-blur transition hover:bg-white/15"
+            >
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-white/65">
+                {s.label}
+              </p>
+              <p className="mt-1 text-xl font-bold tabular-nums text-white sm:text-2xl">
+                {s.value}
+              </p>
             </div>
+          ))}
+        </div>
+
+        <div
+          key={feedIndex}
+          className={cn(
+            "flex items-start gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3.5 backdrop-blur transition",
+            pulse && "ring-1 ring-emerald-400/40",
+          )}
+        >
+          <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-sm text-emerald-300">
+            ●
+          </span>
+          <div className="min-w-0">
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-white/55">
+              Just now
+            </p>
+            <p className="mt-0.5 animate-[fadeUp_0.45s_ease-out_both] text-sm font-medium leading-snug text-white">
+              {feedLines[feedIndex]}
+            </p>
           </div>
         </div>
 
-        {/* Live activity ticker */}
-        <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-white/90">
-          <span className="inline-flex items-center gap-2">
-            <span className="relative flex h-2.5 w-2.5">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-75" />
-              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400" />
-            </span>
-            <span>
-              <strong className="font-semibold text-white">
-                {formatInt(stats.recentSignups)}
-              </strong>{" "}
-              joined in the last 30 min
-            </span>
-          </span>
-          <span>
-            <strong className="font-semibold text-white">500k+</strong>{" "}
-            subscribers
-          </span>
-          <span>
-            <strong className="font-semibold text-white">
-              {formatInt(stats.totalShares)}
-            </strong>{" "}
-            shares tracked
-          </span>
-        </div>
+        {variant === "signup" && (
+          <p className="text-center text-sm font-semibold text-white/90">
+            Join before the next campaign wave — setup takes under 10 minutes.
+          </p>
+        )}
       </div>
     </div>
   );

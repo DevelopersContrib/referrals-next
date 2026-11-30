@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import Script from "next/script";
+import { usePathname } from "next/navigation";
 import { SessionProvider, useSession, signOut } from "next-auth/react";
 import { cn } from "@/lib/utils";
 import { useCases } from "@/lib/use-cases";
@@ -125,6 +126,13 @@ export default function PublicLayout({
 }
 
 function PublicLayoutInner({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  // Focused auth funnel: no marketing chrome on signup / signin.
+  const hideChrome =
+    pathname === "/signup" ||
+    (pathname?.startsWith("/signup/") ?? false) ||
+    pathname === "/signin" ||
+    (pathname?.startsWith("/signin/") ?? false);
   const { data: session, status } = useSession();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [mobileAboutOpen, setMobileAboutOpen] = useState(false);
@@ -163,6 +171,7 @@ function PublicLayoutInner({ children }: { children: React.ReactNode }) {
       <SkipLink />
 
       {/* Header */}
+      {!hideChrome && (
       <header className="sticky top-0 z-50 border-b border-rose-100 bg-white/90 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
           {/* Logo */}
@@ -494,6 +503,7 @@ function PublicLayoutInner({ children }: { children: React.ReactNode }) {
           </div>
         )}
       </header>
+      )}
 
       {/* Main content */}
       <main id={MAIN_CONTENT_ID} tabIndex={-1} className="flex-1 outline-none">
@@ -501,6 +511,7 @@ function PublicLayoutInner({ children }: { children: React.ReactNode }) {
       </main>
 
       {/* Footer */}
+      {!hideChrome && (
       <footer className="border-t border-slate-700/80 bg-slate-800">
         <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
           <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
@@ -634,6 +645,7 @@ function PublicLayoutInner({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </footer>
+      )}
     </div>
   );
 }

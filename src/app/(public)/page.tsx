@@ -1,16 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
-import { PLAN_CATALOG_COPY, type CatalogPlan } from "@/lib/plan-catalog";
-import {
-  BRAND_YEARLY_PLAN_ID,
-  yearlyBrandDisplayPrice,
-} from "@/lib/billing-constants";
+import { PLAN_CATALOG_COPY } from "@/lib/plan-catalog";
 import { HeroCampaignSlideshow } from "@/components/marketing/hero-campaign-slideshow";
-import { PublicPlanCatalog } from "@/components/marketing/public-plan-catalog";
+import { NetworkPulseBand } from "@/components/marketing/network-pulse-band";
+import { CampaignTemplateShowcase } from "@/components/marketing/campaign-template-showcase";
+import { HomeProductSections } from "@/components/marketing/home-product-sections";
+import { HomeWhereYouSell } from "@/components/marketing/home-where-you-sell";
 import { JsonLd } from "@/components/seo/json-ld";
-import { getSocialProofStats } from "@/lib/social-proof";
+import { getFooterActivity } from "@/lib/footer-activity";
 import { siteUrl } from "@/lib/site-url";
 import { useCases } from "@/lib/use-cases";
 
@@ -40,409 +38,41 @@ export const metadata: Metadata = {
   },
 };
 
-const campaignTemplates = [
-  {
-    title: "Social Rewards",
-    description:
-      "Reward users for sharing your brand on social media. Boost followers and engagement organically.",
-    iconColor: "text-[#FF5C62]",
-    bgColor: "bg-[#FF5C62]/10",
-    icon: (
-      <svg
-        className="h-8 w-8"
-        fill="none"
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-        strokeWidth={1.5}
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M7.217 10.907a2.25 2.25 0 100 2.186m0-2.186c.18.324.283.696.283 1.093s-.103.77-.283 1.093m0-2.186l9.566-5.314m-9.566 7.5l9.566 5.314m0 0a2.25 2.25 0 103.935 2.186 2.25 2.25 0 00-3.935-2.186zm0-12.814a2.25 2.25 0 103.933-2.185 2.25 2.25 0 00-3.933 2.185z"
-        />
-      </svg>
-    ),
-  },
-  {
-    title: "Invite for Perks",
-    description:
-      "Let users invite friends and earn perks. Drive sign-ups with a simple invite-and-reward loop.",
-    iconColor: "text-[#926efb]",
-    bgColor: "bg-[#926efb]/10",
-    icon: (
-      <svg
-        className="h-8 w-8"
-        fill="none"
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-        strokeWidth={1.5}
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M21 11.25v8.25a1.5 1.5 0 01-1.5 1.5H5.25a1.5 1.5 0 01-1.5-1.5v-8.25M12 4.875A2.625 2.625 0 109.375 7.5H12m0-2.625V7.5m0-2.625A2.625 2.625 0 1114.625 7.5H12m0 0V21m-8.625-9.75h18c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125h-18c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z"
-        />
-      </svg>
-    ),
-  },
-  {
-    title: "Gamification Based",
-    description:
-      "Create leaderboards, challenges and point systems. Turn referrals into a competitive game.",
-    iconColor: "text-[#FF5C62]",
-    bgColor: "bg-[#FF5C62]/10",
-    icon: (
-      <svg
-        className="h-8 w-8"
-        fill="none"
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-        strokeWidth={1.5}
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M16.5 18.75h-9m9 0a3 3 0 013 3h-15a3 3 0 013-3m9 0v-3.375c0-.621-.503-1.125-1.125-1.125h-.871M7.5 18.75v-3.375c0-.621.504-1.125 1.125-1.125h.872m5.007 0H9.497m5.007 0a7.454 7.454 0 01-.982-3.172M9.497 14.25a7.454 7.454 0 00.981-3.172M5.25 4.236c-.982.143-1.954.317-2.916.52A6.003 6.003 0 007.73 9.728M5.25 4.236V4.5c0 2.108.966 3.99 2.48 5.228M5.25 4.236V2.721C7.456 2.41 9.71 2.25 12 2.25c2.291 0 4.545.16 6.75.47v1.516M18.75 4.236c.982.143 1.954.317 2.916.52A6.003 6.003 0 0016.27 9.728M18.75 4.236V4.5c0 2.108-.966 3.99-2.48 5.228m0 0a6.023 6.023 0 01-2.77.896m5.25-6.624V2.721"
-        />
-      </svg>
-    ),
-  },
-  {
-    title: "Voting Campaign",
-    description:
-      "Run polls and voting contests. Engage audiences and collect valuable market insights.",
-    iconColor: "text-[#926efb]",
-    bgColor: "bg-[#926efb]/10",
-    icon: (
-      <svg
-        className="h-8 w-8"
-        fill="none"
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-        strokeWidth={1.5}
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z"
-        />
-      </svg>
-    ),
-  },
-];
-
-const features = [
-  {
-    title: "Drive Engagement",
-    description:
-      "Boost leads, increase sales, and amplify your brand reach through referral-driven engagement.",
-  },
-  {
-    title: "User-Friendly",
-    description:
-      "Simple, intuitive interface designed for quick setup. Launch your first campaign in minutes.",
-  },
-  {
-    title: "Broad Compatibility",
-    description:
-      "Supports WordPress, Shopify, PHP, HTML and more. Works with any website or platform.",
-  },
-  {
-    title: "Efficient Marketing",
-    description:
-      "Reduce customer acquisition costs while increasing your online presence and conversions.",
-  },
-  {
-    title: "Reliable Performance",
-    description:
-      "99.99% uptime guarantee with enterprise-grade infrastructure and global CDN delivery.",
-  },
-  {
-    title: "Comprehensive Integration",
-    description:
-      "Syncs with Google Analytics, Facebook Pixel, MailChimp, Zapier and 5,000+ apps.",
-  },
-  {
-    title: "Data Compliance",
-    description:
-      "Fully GDPR compliant with built-in consent management and data protection features.",
-  },
-  {
-    title: "One Program per Brand",
-    description:
-      "Run a separate program for each brand, store or client. Each one is published for $9/mo, with full referral tracking.",
-  },
-  {
-    title: "Ready-Made Templates",
-    description:
-      "Access high-quality referral templates to launch campaigns quickly without design skills.",
-  },
-  {
-    title: "Dedicated Support",
-    description:
-      "Step-by-step guides, knowledgebase articles, and responsive support when you need it.",
-  },
-  {
-    title: "Exclusive Market Access",
-    description:
-      "Feature deals and promotions to our growing network of 500k+ active subscribers.",
-  },
-];
-
-const featureIcons = [
-  <svg
-    key="1"
-    className="h-6 w-6"
-    fill="none"
-    viewBox="0 0 24 24"
-    stroke="currentColor"
-    strokeWidth={1.5}
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M2.25 18L9 11.25l4.306 4.307a11.95 11.95 0 015.814-5.519l2.74-1.22m0 0l-5.94-2.28m5.94 2.28l-2.28 5.941"
-    />
-  </svg>,
-  <svg
-    key="2"
-    className="h-6 w-6"
-    fill="none"
-    viewBox="0 0 24 24"
-    stroke="currentColor"
-    strokeWidth={1.5}
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M15.182 15.182a4.5 4.5 0 01-6.364 0M21 12a9 9 0 11-18 0 9 9 0 0118 0zM9.75 9.75c0 .414-.168.75-.375.75S9 10.164 9 9.75 9.168 9 9.375 9s.375.336.375.75zm-.375 0h.008v.015h-.008V9.75zm5.625 0c0 .414-.168.75-.375.75s-.375-.336-.375-.75.168-.75.375-.75.375.336.375.75zm-.375 0h.008v.015h-.008V9.75z"
-    />
-  </svg>,
-  <svg
-    key="3"
-    className="h-6 w-6"
-    fill="none"
-    viewBox="0 0 24 24"
-    stroke="currentColor"
-    strokeWidth={1.5}
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M14.25 9.75L16.5 12l-2.25 2.25m-4.5 0L7.5 12l2.25-2.25M6 20.25h12A2.25 2.25 0 0020.25 18V6A2.25 2.25 0 0018 3.75H6A2.25 2.25 0 003.75 6v12A2.25 2.25 0 006 20.25z"
-    />
-  </svg>,
-  <svg
-    key="4"
-    className="h-6 w-6"
-    fill="none"
-    viewBox="0 0 24 24"
-    stroke="currentColor"
-    strokeWidth={1.5}
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M12 6v12m-3-2.818l.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-    />
-  </svg>,
-  <svg
-    key="5"
-    className="h-6 w-6"
-    fill="none"
-    viewBox="0 0 24 24"
-    stroke="currentColor"
-    strokeWidth={1.5}
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z"
-    />
-  </svg>,
-  <svg
-    key="6"
-    className="h-6 w-6"
-    fill="none"
-    viewBox="0 0 24 24"
-    stroke="currentColor"
-    strokeWidth={1.5}
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M13.19 8.688a4.5 4.5 0 011.242 7.244l-4.5 4.5a4.5 4.5 0 01-6.364-6.364l1.757-1.757m13.35-.622l1.757-1.757a4.5 4.5 0 00-6.364-6.364l-4.5 4.5a4.5 4.5 0 001.242 7.244"
-    />
-  </svg>,
-  <svg
-    key="7"
-    className="h-6 w-6"
-    fill="none"
-    viewBox="0 0 24 24"
-    stroke="currentColor"
-    strokeWidth={1.5}
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"
-    />
-  </svg>,
-  <svg
-    key="8"
-    className="h-6 w-6"
-    fill="none"
-    viewBox="0 0 24 24"
-    stroke="currentColor"
-    strokeWidth={1.5}
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15"
-    />
-  </svg>,
-  <svg
-    key="9"
-    className="h-6 w-6"
-    fill="none"
-    viewBox="0 0 24 24"
-    stroke="currentColor"
-    strokeWidth={1.5}
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z"
-    />
-  </svg>,
-  <svg
-    key="10"
-    className="h-6 w-6"
-    fill="none"
-    viewBox="0 0 24 24"
-    stroke="currentColor"
-    strokeWidth={1.5}
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M9.879 7.519c1.171-1.025 3.071-1.025 4.242 0 1.172 1.025 1.172 2.687 0 3.712-.203.179-.43.326-.67.442-.745.361-1.45.999-1.45 1.827v.75M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9 5.25h.008v.008H12v-.008z"
-    />
-  </svg>,
-  <svg
-    key="11"
-    className="h-6 w-6"
-    fill="none"
-    viewBox="0 0 24 24"
-    stroke="currentColor"
-    strokeWidth={1.5}
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477m.94-3.197a5.971 5.971 0 00-.94 3.197M15 6.75a3 3 0 11-6 0 3 3 0 016 0zm6 3a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0zm-13.5 0a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z"
-    />
-  </svg>,
-];
-
 const testimonials = [
   {
     name: "Charwin Arbuleche",
     role: "Founder, Photostream",
     quote:
-      "Photostream needed a way to increase signups. Referrals.com turned out to be one of the best referral campaign builders we have used.",
+      "We needed more signups without buying more ads. Customers share a link, friends join, and we see every referral — without hiring anyone to run it.",
     avatar: "CA",
   },
+  {
+    name: "Maya Chen",
+    role: "Owner, Harbor Lane Boutique",
+    quote:
+      "My regulars already told friends about the shop. Now they get a thank-you reward when those friends buy. Setup took one afternoon.",
+    avatar: "MC",
+  },
+  {
+    name: "Jordan Blake",
+    role: "Creator, Weekend Stack newsletter",
+    quote:
+      "I give readers a share link for a free month. New subscribers show up with a referral attached — clearer than hoping people forward the email.",
+    avatar: "JB",
+  },
 ];
-
-const integrations = [
-  "WordPress",
-  "Shopify",
-  "Google Analytics",
-  "Facebook Pixel",
-  "Zapier",
-  "MailChimp",
-];
-
-type HeroStats = {
-  weeklyCampaigns: number;
-  brands: number;
-  participants: number;
-  shares: number;
-  revenue: number;
-  recentSignups: number;
-  conversionRate: number;
-};
-
-const fallbackHeroStats: HeroStats = {
-  weeklyCampaigns: 0,
-  brands: 0,
-  participants: 0,
-  shares: 0,
-  revenue: 0,
-  recentSignups: 0,
-  conversionRate: 0,
-};
 
 function formatInt(value: number) {
   return value.toLocaleString("en-US");
 }
 
-function formatMoney(value: number) {
-  if (!value) return "$0";
-  if (value >= 1000000) return `$${(value / 1000000).toFixed(1)}m`;
-  if (value >= 1000) return `$${(value / 1000).toFixed(1)}k`;
-  return `$${Math.round(value).toLocaleString("en-US")}`;
-}
-
-function clamp(value: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, value));
-}
-
-async function getHeroStats(): Promise<HeroStats> {
-  try {
-    const [proof, participants, revenueAgg] = await Promise.all([
-      getSocialProofStats(),
-      prisma.campaign_participants.count(),
-      prisma.member_payment.aggregate({
-        _sum: { amount: true },
-      }),
-    ]);
-
-    const rawConversionRate =
-      participants > 0 ? (proof.totalShares / participants) * 100 : 0;
-    const conversionRate =
-      participants > 0
-        ? clamp(Number(rawConversionRate.toFixed(1)), 0, 99.9)
-        : 0;
-
-    return {
-      weeklyCampaigns: proof.weeklyCampaigns,
-      brands: proof.brands,
-      participants,
-      shares: proof.totalShares,
-      recentSignups: proof.recentSignups,
-      revenue: revenueAgg._sum.amount ?? 0,
-      conversionRate,
-    };
-  } catch {
-    return fallbackHeroStats;
-  }
-}
-
 export default async function HomePage() {
-  const [stats, session, plans] = await Promise.all([
-    getHeroStats(),
-    auth(),
-    prisma.plans.findMany({ orderBy: { id: "asc" } }),
-  ]);
+  const [session, pulse] = await Promise.all([auth(), getFooterActivity()]);
+  const stats = {
+    weeklyCampaigns: pulse.stats.weeklyCampaigns,
+    recentSignups: pulse.stats.recentSignups,
+  };
   const isLoggedIn = Boolean(session?.user?.id);
-  const catalogPlans = (plans as CatalogPlan[]).map((p) =>
-    p.id === BRAND_YEARLY_PLAN_ID
-      ? { ...p, price: yearlyBrandDisplayPrice(p.price ?? 0) }
-      : p,
-  );
 
   const structuredData = {
     "@context": "https://schema.org",
@@ -491,120 +121,98 @@ export default async function HomePage() {
   return (
     <div>
       <JsonLd data={structuredData} />
-      {/* Section 1 - Hero — compact top, fits first screen on mobile/tablet */}
-      <section className="public-hero relative overflow-x-hidden bg-gradient-to-b from-white via-rose-50/60 to-orange-50/50 lg:overflow-visible">
-        <div className="pointer-events-none absolute left-1/4 top-0 hidden h-[min(420px,55vw)] w-[min(500px,90vw)] -translate-x-1/2 rounded-full bg-[#FF5C62]/10 blur-3xl sm:block" />
-        <div className="pointer-events-none absolute right-1/4 top-10 hidden h-[min(380px,50vw)] w-[min(420px,85vw)] rounded-full bg-[#926efb]/10 blur-3xl sm:block" />
+      {/* Hero — centered, high contrast, product mockup as visual anchor */}
+      <section className="public-hero relative overflow-hidden bg-[#140e10] pb-16 pt-8 sm:pb-20 sm:pt-10 lg:max-h-none lg:overflow-visible lg:pb-24 lg:pt-14">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_70%_55%_at_50%_-10%,rgba(255,92,98,0.35),transparent_60%)]"
+        />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_50%_40%_at_80%_80%,rgba(214,58,64,0.18),transparent_55%)]"
+        />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 opacity-[0.07]"
+          style={{
+            backgroundImage:
+              "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")",
+          }}
+        />
 
-        <div className="relative mx-auto grid max-w-7xl gap-6 px-4 sm:gap-8 sm:px-6 lg:grid-cols-2 lg:items-center lg:gap-12 lg:px-8">
-          <div className="min-w-0">
-            <span className="inline-flex max-w-full items-center gap-2 rounded-full border border-[#FF5C62]/30 bg-[#FF5C62]/10 px-3 py-1 text-xs font-medium text-[#FF5C62] sm:px-4 sm:text-sm">
-              <span className="truncate">
-                {formatInt(stats.weeklyCampaigns)} campaigns launched this week
-              </span>
+        <div className="relative mx-auto flex max-w-4xl flex-col items-center px-4 text-center sm:px-6 lg:px-8">
+          <h1
+            className="max-w-[18ch] text-[2.35rem] font-bold leading-[1.05] tracking-tight text-white min-[400px]:text-[2.75rem] sm:max-w-none sm:text-6xl md:text-7xl lg:text-[5.25rem] lg:leading-[0.98]"
+            style={{ fontFamily: "var(--font-dosis), sans-serif" }}
+          >
+            Turn customers into your{" "}
+            <span className="bg-gradient-to-r from-[#FF5C62] via-[#ff8a7a] to-[#ffb4a8] bg-clip-text text-transparent">
+              sales team
             </span>
+          </h1>
 
-            <h1
-              className="mt-3 text-[1.65rem] font-bold leading-tight tracking-tight text-gray-900 min-[380px]:text-[1.85rem] sm:mt-4 sm:text-4xl md:text-5xl lg:text-6xl"
-              style={{ fontFamily: "var(--font-dosis), sans-serif" }}
+          <p className="mt-4 max-w-xl text-base leading-snug text-white/70 sm:mt-5 sm:text-lg">
+            Share links, rewards, and tracking — set up free, then $9/mo per brand
+            when you go live.
+          </p>
+
+          <div className="mt-6 flex w-full max-w-md flex-col gap-2.5 sm:mt-7 sm:max-w-none sm:w-auto sm:flex-row sm:justify-center sm:gap-3">
+            <Link
+              href="/signup?ref=home-hero"
+              className="rounded-xl bg-[#D63A40] px-8 py-3.5 text-center text-sm font-semibold text-white shadow-lg shadow-[#FF5C62]/35 transition hover:bg-[#B83239]"
             >
-              Turn your customers into your sales team.
-              <span className="mt-1 block bg-gradient-to-r from-[#FF5C62] to-[#926efb] bg-clip-text text-transparent sm:mt-2">
-                Launch a referral program today.
-              </span>
-            </h1>
-
-            <p className="mt-3 max-w-2xl text-sm text-gray-700 sm:mt-4 sm:text-base md:text-lg">
-              Give every customer a link to share and a reward they actually
-              want. Track every invite and signup. Set up free, then $9/mo per
-              brand when your program goes live.
-            </p>
-
-            <div className="mt-5 flex flex-col gap-2 sm:mt-6 sm:flex-row sm:gap-3">
-              <Link
-                href="/signup?ref=home-hero"
-                className="rounded-xl bg-[#D63A40] px-7 py-3.5 text-center text-sm font-semibold text-white shadow-lg shadow-[#FF5C62]/25 transition-all hover:bg-[#B83239] hover:shadow-xl hover:shadow-[#FF5C62]/35"
-              >
-                Set up your program free
-              </Link>
-              <Link
-                href="/how-it-works"
-                className="rounded-xl border border-rose-200 bg-white px-7 py-3.5 text-center text-sm font-semibold text-gray-800 transition-colors hover:bg-rose-50"
-              >
-                See How It Works
-              </Link>
-            </div>
-
-            <nav
-              aria-label="Referral programs by business type"
-              className="mt-4 sm:mt-5"
+              Set up your program free
+            </Link>
+            <Link
+              href="/how-it-works"
+              className="rounded-xl border border-white/20 bg-white/5 px-8 py-3.5 text-center text-sm font-semibold text-white backdrop-blur transition hover:bg-white/10"
             >
-              <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                I run a…
-              </p>
-              <ul className="mt-2 flex flex-wrap gap-2">
-                {useCases.map((u) => (
-                  <li key={u.slug}>
-                    <Link
-                      href={`/referral-program-for/${u.slug}`}
-                      className="inline-flex min-h-9 items-center rounded-full border border-gray-200 bg-white px-3.5 text-sm font-medium text-gray-800 shadow-sm transition hover:border-[#FF5C62]/50 hover:text-[#d63a40]"
-                    >
-                      {u.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </nav>
-
-            <div className="mt-4 flex flex-wrap items-center gap-2 text-[11px] text-gray-600 sm:mt-5 sm:gap-3 sm:text-xs">
-              <span className="rounded-full border border-rose-200 bg-white px-3 py-1.5">
-                $9/mo per brand to publish
-              </span>
-              <span className="rounded-full border border-rose-200 bg-white px-3 py-1.5">
-                Setup in under 10 minutes
-              </span>
-              <span className="rounded-full border border-rose-200 bg-white px-3 py-1.5">
-                Built-in anti-fraud tracking
-              </span>
-            </div>
-
-            <div className="mt-4 rounded-xl border border-rose-100 bg-white/90 p-3 shadow-sm backdrop-blur sm:mt-5 sm:rounded-2xl sm:p-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-[#D63A40]">
-                Live activity
-              </p>
-              <div className="mt-3 space-y-2 text-sm text-gray-700">
-                <p>
-                  <span className="font-semibold text-gray-900">
-                    {formatInt(stats.recentSignups)}
-                  </span>{" "}
-                  people joined in the last 30 minutes.
-                </p>
-                <p>
-                  <span className="font-semibold text-gray-900">
-                    {formatInt(stats.shares)}
-                  </span>{" "}
-                  total shares are already tracked on Referrals.com.
-                </p>
-              </div>
-            </div>
+              See how it works
+            </Link>
           </div>
 
-          <div className="relative min-h-0 min-w-0">
-            <div className="absolute -left-1 -top-2 z-[1] hidden max-w-[calc(100%-0.5rem)] rounded-lg border border-[#926efb]/30 bg-[#926efb]/10 px-2 py-1 text-[10px] font-semibold text-[#6b4bb7] shadow-md shadow-[#926efb]/15 sm:block sm:-left-4 sm:-top-4 sm:rounded-xl sm:px-3 sm:py-1.5 sm:text-xs md:text-sm">
-              {formatInt(stats.weeklyCampaigns)} fresh campaigns this week
-            </div>
-            <div className="absolute -bottom-2 -right-1 z-[1] hidden max-w-[calc(100%-0.5rem)] rounded-lg border border-[#FF5C62]/30 bg-[#FF5C62]/10 px-2 py-1 text-[10px] font-semibold text-[#b73f45] shadow-md shadow-[#FF5C62]/15 sm:block sm:-bottom-4 sm:right-2 sm:px-3 sm:py-1.5 sm:text-xs md:text-sm">
-              {formatInt(stats.recentSignups)} signups in the last 30 mins
-            </div>
+          <p className="mt-4 text-xs text-white/45 sm:mt-5">
+            {formatInt(stats.weeklyCampaigns)} campaigns launched this week
+            <span className="mx-2 text-white/25" aria-hidden>
+              ·
+            </span>
+            {formatInt(stats.recentSignups)} joined in the last 30 min
+          </p>
 
-            <div className="max-h-[min(42svh,340px)] overflow-y-auto overflow-x-hidden pr-1 sm:max-h-[min(48svh,420px)] lg:max-h-none lg:overflow-visible">
-              <HeroCampaignSlideshow />
-            </div>
+          <nav
+            aria-label="Referral programs by business type"
+            className="mt-5 sm:mt-6"
+          >
+            <ul className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+              {useCases.map((u) => (
+                <li key={u.slug}>
+                  <Link
+                    href={`/referral-program-for/${u.slug}`}
+                    className="inline-flex min-h-8 items-center rounded-full border border-white/15 bg-white/5 px-3 text-xs font-medium text-white/75 transition hover:border-white/30 hover:bg-white/10 hover:text-white"
+                  >
+                    {u.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+
+          <div className="mt-10 w-full sm:mt-12">
+            <HeroCampaignSlideshow />
           </div>
         </div>
       </section>
 
-      {/* Section 2 - Campaign Templates */}
+      {/* Network pulse — social proof right under the hero */}
+      <NetworkPulseBand data={pulse} />
+
+      {/* Campaign templates with live mockups */}
+      <CampaignTemplateShowcase />
+
+      {/* Steps + capabilities + audiences + API (from homepage mockup) */}
+      <HomeProductSections />
+
+      {/* Social proof for owners */}
       <section className="bg-gradient-to-b from-white to-rose-50/40 py-20">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="text-center">
@@ -612,88 +220,12 @@ export default async function HomePage() {
               className="text-3xl font-bold text-gray-900 sm:text-4xl"
               style={{ fontFamily: "var(--font-dosis), sans-serif" }}
             >
-              Pick a campaign that fits your business
+              Built for owners who grow by word of mouth
             </h2>
             <p className="mx-auto mt-4 max-w-2xl text-gray-600">
-              Every campaign type is included when you publish. Start from a
-              template and{" "}
-              <Link href="/campaign-templates" className="font-semibold text-[#d63a40] underline-offset-4 hover:underline">
-                browse all templates
-              </Link>
-              .
-            </p>
-          </div>
-
-          <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {campaignTemplates.map((template) => (
-              <div
-                key={template.title}
-                className="group rounded-xl border border-rose-100 bg-white p-6 transition-all hover:border-rose-200 hover:shadow-lg hover:shadow-rose-100/70"
-              >
-                <div
-                  className={`mb-4 inline-flex rounded-lg p-3 ${template.bgColor}`}
-                >
-                  <span className={template.iconColor}>{template.icon}</span>
-                </div>
-                <h3 className="mb-2 text-lg font-semibold text-gray-900">
-                  {template.title}
-                </h3>
-                <p className="text-sm text-gray-600">{template.description}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Section 3 - Features */}
-      <section className="bg-gradient-to-b from-rose-50/30 to-orange-50/30 py-20">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="text-center">
-            <h2
-              className="text-3xl font-bold text-gray-900 sm:text-4xl"
-              style={{ fontFamily: "var(--font-dosis), sans-serif" }}
-            >
-              Everything you need to run
-              <br className="hidden sm:block" /> a referral program
-            </h2>
-            <p className="mx-auto mt-4 max-w-2xl text-gray-600">
-              Share links, widgets, rewards, leaderboards and tracking. All included when you publish.
-            </p>
-          </div>
-
-          <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {features.map((feature, idx) => (
-              <div
-                key={feature.title}
-                className="group rounded-xl border border-rose-100 bg-white p-6 transition-all hover:border-rose-200 hover:shadow-lg hover:shadow-rose-100/70"
-              >
-                <div className="mb-4 inline-flex rounded-lg bg-rose-100/70 p-2.5 text-[#FF5C62]">
-                  {featureIcons[idx]}
-                </div>
-                <h3 className="text-lg font-semibold text-gray-900">
-                  {feature.title}
-                </h3>
-                <p className="mt-2 text-sm leading-relaxed text-gray-600">
-                  {feature.description}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Section 4 - Testimonials */}
-      <section className="bg-gradient-to-b from-white to-rose-50/40 py-20">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="text-center">
-            <h2
-              className="text-3xl font-bold text-gray-900 sm:text-4xl"
-              style={{ fontFamily: "var(--font-dosis), sans-serif" }}
-            >
-              What Our Users Say
-            </h2>
-            <p className="mx-auto mt-4 max-w-2xl text-gray-600">
-              Trusted by businesses worldwide to drive referral growth
+              Shops, SaaS, newsletters, and local businesses — people who
+              already have fans, and want a simple way to reward them for
+              bringing the next customer.
             </p>
           </div>
 
@@ -735,88 +267,92 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* Section 5 - Pricing (same catalog as /billing + /pricing) */}
+      {/* Section 5 - Simple homepage price; full catalog on /pricing */}
       <section
         id="pricing"
         className="scroll-mt-24 bg-gradient-to-b from-rose-50/30 to-orange-50/30 py-20"
       >
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-xl px-4 sm:px-6 lg:px-8">
           <div className="text-center">
             <h2
               className="text-3xl font-bold text-gray-900 sm:text-4xl"
               style={{ fontFamily: "var(--font-dosis), sans-serif" }}
             >
-              Simple, transparent pricing
+              One simple price
             </h2>
-            <p className="mx-auto mt-4 max-w-2xl text-gray-600">
-              Set up your brand free. Pay $9/mo per brand when you&apos;re ready
-              to go live, or $99/yr. Cancel anytime.
+            <p className="mx-auto mt-4 max-w-lg text-gray-600">
+              Set up free. Publish when you&apos;re ready.
             </p>
           </div>
 
-          <div className="mt-12">
-            <PublicPlanCatalog
-              plans={catalogPlans}
-              isLoggedIn={isLoggedIn}
-              variant="compact"
-            />
-          </div>
-
-          <div className="mt-10 text-center">
+          <div className="relative mt-10 overflow-hidden rounded-2xl border-2 border-[#926efb] bg-white p-8 text-center shadow-lg shadow-violet-200/40">
+            <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#926efb] via-[#b794f9] to-[#FF5C62]" />
+            <p className="text-sm font-semibold uppercase tracking-wide text-[#8056FA]">
+              Per brand
+            </p>
+            <p className="mt-3 flex items-end justify-center gap-1">
+              <span className="text-5xl font-bold tracking-tight text-gray-900">
+                $9
+              </span>
+              <span className="mb-1.5 text-base font-medium text-gray-500">
+                /mo
+              </span>
+            </p>
+            <p className="mt-3 text-sm text-gray-600">
+              Full referral program — share links, widget, rewards, tracking.
+              Cancel anytime. Yearly option on the pricing page.
+            </p>
+            <ul className="mx-auto mt-6 max-w-xs space-y-2 text-left text-sm text-gray-700">
+              {[
+                "Setup free until you publish",
+                "One program per brand",
+                "All campaign templates included",
+              ].map((line) => (
+                <li key={line} className="flex items-start gap-2">
+                  <span className="mt-0.5 text-[#926efb]" aria-hidden>
+                    ✓
+                  </span>
+                  {line}
+                </li>
+              ))}
+            </ul>
+            <Link
+              href={isLoggedIn ? "/billing" : "/signup?ref=home-pricing"}
+              className="mt-8 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-[#8056FA] px-6 py-3 text-sm font-semibold text-white shadow-md shadow-violet-300/40 transition hover:bg-[#6d45e8]"
+            >
+              {isLoggedIn ? "Publish your brand" : "Set up free"}
+            </Link>
             <Link
               href="/pricing"
-              className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[#926efb]/30 bg-white px-6 py-3 text-sm font-semibold text-[#8056FA] shadow-sm transition hover:border-[#926efb] hover:bg-[#926efb]/5"
+              className="mt-4 inline-block text-sm font-semibold text-[#8056FA] underline-offset-4 hover:underline"
             >
-              See full pricing details
+              See full pricing →
             </Link>
           </div>
         </div>
       </section>
 
-      {/* Section 6 - Integrations */}
-      <section className="bg-gradient-to-b from-white to-rose-50/40 py-20">
-        <div className="mx-auto max-w-7xl px-4 text-center sm:px-6 lg:px-8">
-          <h2
-            className="text-3xl font-bold text-gray-900 sm:text-4xl"
-            style={{ fontFamily: "var(--font-dosis), sans-serif" }}
-          >
-            Works with your favorite tools
-          </h2>
-          <p className="mx-auto mt-4 max-w-2xl text-gray-600">
-            Seamlessly integrate with the platforms you already use
-          </p>
+      {/* Where referrals show up — animated mockups */}
+      <HomeWhereYouSell />
 
-          <div className="mt-12 flex flex-wrap items-center justify-center gap-8">
-            {integrations.map((name) => (
-              <div
-                key={name}
-                className="flex h-16 items-center rounded-xl border border-rose-100 bg-white px-8 text-sm font-medium text-gray-700 transition-colors hover:border-rose-200 hover:text-brand"
-              >
-                {name}
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Section 7 - Final CTA */}
+      {/* Final CTA */}
       <section className="bg-gradient-to-r from-[#FF5C62] to-[#ff4f58] py-20">
         <div className="mx-auto max-w-4xl px-4 text-center">
           <h2
             className="text-3xl font-bold text-white sm:text-4xl"
             style={{ fontFamily: "var(--font-dosis), sans-serif" }}
           >
-            Your next customer is one share away
+            Your best customers already talk about you
           </h2>
-          <p className="mt-4 text-lg text-white/80">
-            Join thousands of businesses using Referrals.com to drive
-            word-of-mouth growth.
+          <p className="mt-4 text-lg text-white/85">
+            Give them a link and a reward. Track every invite. Publish for
+            $9/mo when you&apos;re ready — no ad budget required.
           </p>
           <Link
-            href={isLoggedIn ? "/billing" : "/signup"}
+            href={isLoggedIn ? "/billing" : "/signup?ref=home-footer"}
             className="mt-8 inline-block rounded-xl bg-white px-8 py-3.5 text-lg font-semibold text-[#D63A40] shadow-lg transition-all hover:bg-gray-100 hover:shadow-xl"
           >
-            {isLoggedIn ? "Choose a plan" : "Set up your program free"}
+            {isLoggedIn ? "Publish your program" : "Set up your program free"}
           </Link>
         </div>
       </section>

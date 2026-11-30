@@ -35,27 +35,27 @@ function SignInFormInner() {
   }
 
   return (
-    <div className="w-full max-w-sm">
+    <div className="mx-auto w-full max-w-sm">
       <div className="text-center lg:text-left">
         <h1
-          className="text-3xl font-bold tracking-tight text-gray-900"
+          className="text-[1.75rem] font-bold leading-tight tracking-tight text-gray-900 min-[380px]:text-3xl"
           style={{ fontFamily: "var(--font-dosis), sans-serif" }}
         >
           Welcome back
         </h1>
-        <p className="mt-2 text-sm text-gray-600">
+        <p className="mt-2 text-sm leading-relaxed text-[#4a4754] sm:text-base">
           Sign in to keep your referral programs growing.
         </p>
       </div>
 
-      <div className="mt-8">
+      <div className="mt-6 sm:mt-8">
         <GoogleButton callbackUrl={callbackUrl} label="Sign in with Google" />
       </div>
 
-      <div className="my-6 flex items-center gap-3">
+      <div className="my-5 flex items-center gap-3 sm:my-6">
         <span className="h-px flex-1 bg-gray-200" />
-        <span className="text-xs font-medium uppercase tracking-wide text-gray-400">
-          or sign in with email
+        <span className="text-[11px] font-medium uppercase tracking-wide text-gray-400 sm:text-xs">
+          or email
         </span>
         <span className="h-px flex-1 bg-gray-200" />
       </div>
@@ -72,24 +72,29 @@ function SignInFormInner() {
           <Input
             id="email"
             type="email"
+            inputMode="email"
+            autoComplete="email"
             placeholder="you@example.com"
+            className="h-11 text-base"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
           />
         </div>
         <div className="space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <Label htmlFor="password">Password</Label>
             <Link
               href="/forgot-password"
-              className="text-sm text-[#FF5C62] hover:underline"
+              className="min-h-11 text-sm text-[#FF5C62] hover:underline sm:min-h-0"
             >
               Forgot password?
             </Link>
           </div>
           <PasswordField
             id="password"
+            autoComplete="current-password"
+            className="h-11 text-base"
             value={password}
             onValueChange={setPassword}
             required
@@ -98,16 +103,19 @@ function SignInFormInner() {
 
         <Button
           type="submit"
-          className="w-full bg-[#D63A40] hover:bg-[#B83239]"
+          className="h-11 w-full bg-[#D63A40] text-base font-semibold hover:bg-[#B83239]"
           disabled={loading}
         >
           {loading ? "Signing in…" : "Sign in"}
         </Button>
       </form>
 
-      <p className="mt-6 text-center text-sm text-gray-600">
+      <p className="mt-6 text-center text-sm text-[#4a4754]">
         Don&apos;t have an account?{" "}
-        <Link href="/signup" className="font-medium text-[#FF5C62] hover:underline">
+        <Link
+          href="/signup"
+          className="font-medium text-[#FF5C62] hover:underline"
+        >
           Create account
         </Link>
       </p>

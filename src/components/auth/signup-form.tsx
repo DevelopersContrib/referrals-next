@@ -10,6 +10,8 @@ import { Label } from "@/components/ui/label";
 import { GoogleButton } from "@/components/auth/google-button";
 import { PasswordField } from "@/components/auth/password-field";
 import { TurnstileWidget, TURNSTILE_SITE_KEY } from "@/components/auth/turnstile-widget";
+import type { AuthHeroStats } from "@/components/auth/auth-hero-panel";
+import { SignupFomoStrip } from "@/components/auth/signup-fomo-strip";
 
 const passwordRules = [
   { label: "At least 8 characters", test: (v: string) => v.length >= 8 },
@@ -27,7 +29,13 @@ function readRref() {
   return fromUrl || cookie || "";
 }
 
-export function SignupForm({ googleEnabled = true }: { googleEnabled?: boolean }) {
+export function SignupForm({
+  googleEnabled = true,
+  stats,
+}: {
+  googleEnabled?: boolean;
+  stats?: AuthHeroStats;
+}) {
   const router = useRouter();
   const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [passwordFocused, setPasswordFocused] = useState(false);
@@ -101,35 +109,38 @@ export function SignupForm({ googleEnabled = true }: { googleEnabled?: boolean }
   }
 
   return (
-    <div className="w-full max-w-sm">
+    <div className="mx-auto w-full max-w-sm">
+      {stats ? <SignupFomoStrip stats={stats} /> : null}
+
       <div className="text-center lg:text-left">
         <h1
-          className="text-3xl font-bold tracking-tight text-gray-900"
+          className="text-[1.75rem] font-bold leading-tight tracking-tight text-gray-900 min-[380px]:text-3xl"
           style={{ fontFamily: "var(--font-dosis), sans-serif" }}
         >
-          Create your account
+          Start free — before the next wave does
         </h1>
-        <p className="mt-2 text-sm text-gray-600">
-          Set up your referral program. Pay $9/mo per brand when you publish.
+        <p className="mt-2 text-sm leading-relaxed text-[#4a4754] sm:text-base">
+          Set up your referral program in minutes. Publish for $9/mo per brand
+          when you&apos;re ready.
         </p>
       </div>
 
       {googleEnabled ? (
         <>
-          <div className="mt-8">
+          <div className="mt-6 sm:mt-8">
             <GoogleButton callbackUrl="/onboarding" label="Sign up with Google" />
           </div>
 
-          <div className="my-6 flex items-center gap-3">
+          <div className="my-5 flex items-center gap-3 sm:my-6">
             <span className="h-px flex-1 bg-gray-200" />
-            <span className="text-xs font-medium uppercase tracking-wide text-gray-400">
-              or sign up with email
+            <span className="text-[11px] font-medium uppercase tracking-wide text-gray-400 sm:text-xs">
+              or email
             </span>
             <span className="h-px flex-1 bg-gray-200" />
           </div>
         </>
       ) : (
-        <div className="mt-8" />
+        <div className="mt-6 sm:mt-8" />
       )}
 
       {error && (
@@ -143,7 +154,9 @@ export function SignupForm({ googleEnabled = true }: { googleEnabled?: boolean }
           <Label htmlFor="name">Full name</Label>
           <Input
             id="name"
+            autoComplete="name"
             placeholder="John Doe"
+            className="h-11 text-base"
             value={form.name}
             onChange={(e) => updateForm("name", e.target.value)}
             required
@@ -154,7 +167,10 @@ export function SignupForm({ googleEnabled = true }: { googleEnabled?: boolean }
           <Input
             id="email"
             type="email"
+            inputMode="email"
+            autoComplete="email"
             placeholder="you@example.com"
+            className="h-11 text-base"
             value={form.email}
             onChange={(e) => updateForm("email", e.target.value)}
             required
@@ -164,7 +180,9 @@ export function SignupForm({ googleEnabled = true }: { googleEnabled?: boolean }
           <Label htmlFor="password">Password</Label>
           <PasswordField
             id="password"
+            autoComplete="new-password"
             placeholder="Create a password"
+            className="h-11 text-base"
             value={form.password}
             onValueChange={(v) => updateForm("password", v)}
             onFocus={() => setPasswordFocused(true)}
@@ -207,22 +225,22 @@ export function SignupForm({ googleEnabled = true }: { googleEnabled?: boolean }
 
         <Button
           type="submit"
-          className="w-full bg-[#D63A40] hover:bg-[#B83239]"
+          className="h-11 w-full bg-[#D63A40] text-base font-semibold shadow-lg shadow-[#FF5C62]/25 hover:bg-[#B83239]"
           disabled={loading || waitingForCheck}
         >
           {loading
             ? "Creating account…"
             : waitingForCheck
               ? "Checking your browser…"
-              : "Create account"}
+              : "Claim my free setup"}
         </Button>
 
-        <p className="text-center text-xs text-gray-500">
-          Set up free · $9/mo per brand to go live
+        <p className="text-center text-xs leading-relaxed text-gray-500">
+          Free to start · No credit card · $9/mo only when you publish
         </p>
       </form>
 
-      <p className="mt-6 text-center text-sm text-gray-600">
+      <p className="mt-6 text-center text-sm text-[#4a4754]">
         Already have an account?{" "}
         <Link
           href="/signin"

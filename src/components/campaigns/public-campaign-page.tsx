@@ -4,6 +4,7 @@ import {
   CampaignJoinCard,
   CampaignLanding,
 } from "@/components/campaigns/campaign-landing";
+import { CampaignPageViewBeacon } from "@/components/campaigns/campaign-page-view-beacon";
 import { ReferralsSiteHeader } from "@/components/public/referrals-site-header";
 import { formatBrandName } from "@/lib/format-brand";
 import { CAMPAIGN_NOT_LIVE_PUBLIC_MESSAGE } from "@/lib/campaign-live";
@@ -75,11 +76,13 @@ export function PublicCampaignPageView({
     designStyle,
     poweredByHref,
     isLive,
+    pageViews,
   } = data;
   const headline = campaign.headline || campaign.name;
 
   return (
     <div className="min-h-screen bg-white text-slate-900">
+      {isLive && <CampaignPageViewBeacon campaignId={campaign.id} />}
       {showBranding !== false && <ReferralsSiteHeader />}
       {!isLive && (
         <div
@@ -138,10 +141,10 @@ export function PublicCampaignPageView({
           </div>
           <div className="rounded-2xl border border-slate-200/90 bg-white p-5 text-center shadow-sm">
             <p className="text-2xl font-bold text-slate-800 tabular-nums sm:text-3xl">
-              {topSharers.length}
+              {pageViews.toLocaleString("en-US")}
             </p>
             <p className="mt-1 text-xs font-medium uppercase tracking-wide text-slate-500 sm:text-sm">
-              Active sharers
+              Views
             </p>
           </div>
         </div>

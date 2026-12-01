@@ -8,6 +8,7 @@ import { usePathname } from "next/navigation";
 import { SessionProvider, useSession, signOut } from "next-auth/react";
 import { cn } from "@/lib/utils";
 import { useCases } from "@/lib/use-cases";
+import { OFFICIAL_SOCIAL_LINKS } from "@/lib/social-links";
 import { SkipLink, MAIN_CONTENT_ID } from "@/components/skip-link";
 
 const LOGO_URL =
@@ -536,7 +537,8 @@ function PublicLayoutInner({ children }: { children: React.ReactNode }) {
               {/* Social Icons */}
               <div className="mt-4 flex items-center gap-3">
                 <a
-                  href="https://twitter.com/referralscom"
+                  href={OFFICIAL_SOCIAL_LINKS.twitter}
+                  aria-label="Referrals.com on X"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-600 text-slate-400 transition-colors hover:border-slate-500 hover:bg-slate-700/50 hover:text-white"
@@ -546,7 +548,8 @@ function PublicLayoutInner({ children }: { children: React.ReactNode }) {
                   </svg>
                 </a>
                 <a
-                  href="https://facebook.com/referralscom"
+                  href={OFFICIAL_SOCIAL_LINKS.facebook}
+                  aria-label="Referrals.com on Facebook"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-600 text-slate-400 transition-colors hover:border-slate-500 hover:bg-slate-700/50 hover:text-white"
@@ -556,7 +559,8 @@ function PublicLayoutInner({ children }: { children: React.ReactNode }) {
                   </svg>
                 </a>
                 <a
-                  href="https://linkedin.com/company/referralscom"
+                  href={OFFICIAL_SOCIAL_LINKS.linkedin}
+                  aria-label="Referrals.com on LinkedIn"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-600 text-slate-400 transition-colors hover:border-slate-500 hover:bg-slate-700/50 hover:text-white"

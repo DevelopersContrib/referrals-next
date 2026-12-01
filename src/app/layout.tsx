@@ -3,6 +3,7 @@ import { Open_Sans, Dosis } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { UnregisterServiceWorkers } from "@/components/unregister-service-workers";
+import { OFFICIAL_X_HANDLE } from "@/lib/social-links";
 import "./globals.css";
 
 const openSans = Open_Sans({
@@ -32,7 +33,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary",
-    site: "@referralscom",
+    site: OFFICIAL_X_HANDLE,
   },
   icons: {
     icon: "/images/logo/logo.png",

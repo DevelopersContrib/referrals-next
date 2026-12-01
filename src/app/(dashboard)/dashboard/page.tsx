@@ -12,6 +12,7 @@ import {
 } from "@/lib/member-subscription";
 import { enrollMemberInSignupReferral } from "@/lib/signup-referral";
 import { SignupInviteCard } from "@/components/auth/signup-invite-card";
+import { OFFICIAL_SOCIAL_LINKS } from "@/lib/social-links";
 import { BrandUpgradeCta } from "@/components/brands/brand-upgrade-cta";
 import { redirect } from "next/navigation";
 import Link from "next/link";
@@ -564,17 +565,17 @@ export default async function DashboardPage() {
                 },
                 {
                   name: "Twitter / X",
-                  href: "https://twitter.com/referralscom",
+                  href: OFFICIAL_SOCIAL_LINKS.twitter,
                   color: "bg-black",
                 },
                 {
                   name: "Facebook",
-                  href: "https://facebook.com/referralscom",
+                  href: OFFICIAL_SOCIAL_LINKS.facebook,
                   color: "bg-[#1877F2]",
                 },
                 {
                   name: "LinkedIn",
-                  href: "https://linkedin.com/company/referralscom",
+                  href: OFFICIAL_SOCIAL_LINKS.linkedin,
                   color: "bg-[#0A66C2]",
                 },
               ].map((social) => (

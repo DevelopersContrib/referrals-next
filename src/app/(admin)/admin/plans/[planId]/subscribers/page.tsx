@@ -3,6 +3,7 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { getExcludedMemberIds } from "@/lib/platform-admin";
 import { monthlyPrice } from "@/lib/revenue";
+import { billingPeriod, billingPeriodLabel } from "@/lib/billing-period";
 import {
   Card,
   CardContent,
@@ -63,8 +64,10 @@ export default async function PlanSubscribersPage({
   const active = members.filter((m) => m.plan_expiry && m.plan_expiry > now);
   const expired = members.filter((m) => !m.plan_expiry || m.plan_expiry <= now);
   const mrr = active.length * monthlyPrice(plan);
+  const period = billingPeriodLabel(billingPeriod(plan));
 
   const summary = [
+    { label: "Period", value: period },
     { label: "Active", value: active.length.toLocaleString() },
     { label: "Expired / lapsed", value: expired.length.toLocaleString() },
     { label: "MRR (est.)", value: money(mrr) },
@@ -95,7 +98,7 @@ export default async function PlanSubscribersPage({
         </Link>
       </div>
 
-      <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
         {summary.map((s) => (
           <Card key={s.label}>
             <CardContent className="p-4">

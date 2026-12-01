@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { getExcludedMemberIds } from "@/lib/platform-admin";
 import { getSubscribersByPlan } from "@/lib/revenue";
+import { billingPeriod, billingPeriodLabel } from "@/lib/billing-period";
 
 const money = (n: number) =>
   `$${n.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
@@ -85,6 +86,7 @@ export default async function AdminPlansPage() {
                 <TableHead className="w-16">ID</TableHead>
                 <TableHead>Name</TableHead>
                 <TableHead>Price</TableHead>
+                <TableHead>Period</TableHead>
                 <TableHead>Duration</TableHead>
                 <TableHead className="text-right">Active</TableHead>
                 <TableHead className="text-right">Expired</TableHead>
@@ -106,6 +108,9 @@ export default async function AdminPlansPage() {
                     </TableCell>
                     <TableCell>
                       {plan.price ? `$${plan.price.toFixed(2)}` : "Free"}
+                    </TableCell>
+                    <TableCell>
+                      {billingPeriodLabel(billingPeriod(plan))}
                     </TableCell>
                     <TableCell>
                       {plan.days ? `${plan.days} days` : "Unlimited"}
@@ -146,7 +151,7 @@ export default async function AdminPlansPage() {
               })}
               {plans.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
+                  <TableCell colSpan={9} className="py-8 text-center text-muted-foreground">
                     No plans configured.
                   </TableCell>
                 </TableRow>

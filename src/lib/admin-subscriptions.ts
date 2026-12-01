@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { computeActiveMrr } from "@/lib/mrr";
+import { billingPeriod, type BillingPeriod } from "@/lib/billing-period";
 
 /**
  * Admin view over PayPal recurring subscriptions (`member_plan`). A row's
@@ -20,6 +21,8 @@ export type AdminSubscriptionRow = {
   memberEmail: string;
   planName: string | null;
   planPrice: number | null;
+  /** Billing cadence of the subscription's plan. Monthly plans stay monthly. */
+  period: BillingPeriod;
   amount: number | null;
   currency: string | null;
   agreementId: string | null;
@@ -160,10 +163,14 @@ export async function listSubscriptions(opts: {
   const planIds = [
     ...new Set(members.map((m) => m.plan_id).filter((x): x is number => !!x && x > 0)),
   ];
-  const plans = planIds.length
+  const billedPlanIds = rows
+    .map((r) => r.payment_id)
+    .filter((x): x is number => typeof x === "number" && x > 0);
+  const allPlanIds = [...new Set([...planIds, ...billedPlanIds])];
+  const plans = allPlanIds.length
     ? await prisma.plans.findMany({
-        where: { id: { in: planIds } },
-        select: { id: true, name: true, price: true },
+        where: { id: { in: allPlanIds } },
+        select: { id: true, name: true, price: true, unit: true, days: true },
       })
     : [];
   const planMap = new Map(plans.map((p) => [p.id, p]));
@@ -172,6 +179,8 @@ export async function listSubscriptions(opts: {
   const mapped: AdminSubscriptionRow[] = rows.map((r) => {
     const m = memberMap.get(r.member_id);
     const plan = m?.plan_id ? planMap.get(m.plan_id) : undefined;
+    const billedPlan = r.payment_id ? planMap.get(r.payment_id) : undefined;
+    const periodPlan = billedPlan ?? plan;
     const pay = r.payment_id ? paymentMap.get(r.payment_id) : undefined;
     return {
       id: r.id,
@@ -180,6 +189,7 @@ export async function listSubscriptions(opts: {
       memberEmail: m?.email || "",
       planName: plan?.name ?? null,
       planPrice: plan?.price ?? null,
+      period: billingPeriod(periodPlan ?? { unit: "month", days: 30 }),
       amount: pay?.amount ?? null,
       currency: pay?.currency ?? null,
       agreementId: r.paypal_agreement_id,

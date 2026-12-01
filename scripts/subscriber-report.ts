@@ -18,6 +18,7 @@
 
 import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
+import { billingPeriod, type BillingPeriod } from "../src/lib/billing-period";
 
 const prisma = new PrismaClient();
 
@@ -37,6 +38,7 @@ interface SubscriberRow {
   planName: string;
   planPrice: number;
   planUnit: string;
+  period: BillingPeriod;
   brands: string;
   paypalSubscriptionId: string;
   nextBillingDate: string;
@@ -165,6 +167,7 @@ async function main() {
         PLAN_PUBLIC_NAME[planId] ?? plan?.name ?? `Plan #${planId}`,
       planPrice: plan?.price ?? 0,
       planUnit: plan?.unit ?? "month",
+      period: billingPeriod(plan ?? { unit: "month", days: 30 }),
       brands: brands.map((b) => b.domain).join("; "),
       paypalSubscriptionId: agreementId,
       nextBillingDate: latestExpiry
@@ -195,6 +198,7 @@ async function main() {
         PLAN_PUBLIC_NAME[planId] ?? plan?.name ?? `Plan #${planId}`,
       planPrice: plan?.price ?? 0,
       planUnit: plan?.unit ?? "month",
+      period: billingPeriod(plan ?? { unit: "month", days: 30 }),
       brands: brands.map((b) => b.domain).join("; "),
       paypalSubscriptionId: agreementId,
       nextBillingDate: latestExpiry
@@ -249,6 +253,7 @@ async function main() {
       "plan",
       "price",
       "unit",
+      "period",
       "brands",
       "paypal_subscription_id",
       "next_billing_date",
@@ -263,6 +268,7 @@ async function main() {
         csvEscape(r.planName),
         r.planPrice,
         r.planUnit,
+        r.period,
         csvEscape(r.brands),
         r.paypalSubscriptionId,
         r.nextBillingDate,
@@ -274,7 +280,10 @@ async function main() {
     console.log(JSON.stringify({ asOf: new Date().toISOString(), subscribers: rows }, null, 2));
   }
 
+  const annualCount = rows.filter((r) => r.period === "annual").length;
+  const monthlyCount = rows.length - annualCount;
   console.error(`\nTotal active subscribers: ${rows.length}`);
+  console.error(`Period: annual ${annualCount}, monthly ${monthlyCount}`);
 
   const unlimited = rows.filter((r) => r.planId === 3);
   if (unlimited.length > 0) {

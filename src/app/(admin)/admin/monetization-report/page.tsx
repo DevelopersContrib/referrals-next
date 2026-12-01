@@ -9,6 +9,7 @@ import {
   getSubscribersByPlanCounts,
   getSupportSummary,
 } from "@/lib/monetization-report";
+import { billingPeriodLabel } from "@/lib/billing-period";
 import { fmtNumber as fmt, fmtMoney as money } from "@/lib/admin-format";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -554,6 +555,7 @@ export default async function MonetizationReportPage() {
                 <thead>
                   <tr className="border-b text-left text-xs uppercase text-muted-foreground">
                     <th className="py-1 pr-3">Plan</th>
+                    <th className="py-1 pr-3">Period</th>
                     <th className="py-1 pr-3 text-right">Subscribers</th>
                     <th className="py-1 text-right">Monthly revenue</th>
                   </tr>
@@ -564,6 +566,7 @@ export default async function MonetizationReportPage() {
                       <td className="py-1 pr-3">
                         {p.planName} (#{p.planId})
                       </td>
+                      <td className="py-1 pr-3">{billingPeriodLabel(p.period)}</td>
                       <td className="py-1 pr-3 text-right tabular-nums">
                         {fmt(p.count)}
                       </td>

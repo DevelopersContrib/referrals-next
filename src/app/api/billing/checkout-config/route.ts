@@ -10,8 +10,12 @@ import { getPrimaryCheckoutBrand } from "@/lib/member-subscription";
 import {
   WINBACK_PLAN_ID,
   BRAND_YEARLY_PLAN_ID,
+  BRAND_MONTHLY_PLAN_ID,
   getAnnualBrandPaypalPlanId,
   getAnnualBrandPriceUsd,
+  getBrandIntroPaypalPlanId,
+  getBrandIntroPriceUsd,
+  BRAND_REGULAR_MONTHLY_PRICE_USD,
 } from "@/lib/billing-constants";
 import { resolveWinbackPaypalPlanId, memberHasUsedWinbackOffer } from "@/lib/billing-winback";
 
@@ -138,6 +142,8 @@ export async function GET(req: NextRequest) {
     // Annual brand plan with pre-created PayPal plan: use the env id only.
     // Never fall back to resolvePaypalPlanId (that would auto-create a plan).
     paypalPlanId = getAnnualBrandPaypalPlanId();
+  } else if (plan.id === BRAND_MONTHLY_PLAN_ID && getBrandIntroPaypalPlanId()) {
+    paypalPlanId = getBrandIntroPaypalPlanId();
   } else {
     paypalPlanId = await resolvePaypalPlanId(plan);
   }
@@ -159,10 +165,13 @@ export async function GET(req: NextRequest) {
     );
   }
 
+  const isIntro = plan.id === BRAND_MONTHLY_PLAN_ID && !!getBrandIntroPaypalPlanId();
   const displayPrice =
     plan.id === BRAND_YEARLY_PLAN_ID
       ? (getAnnualBrandPriceUsd() ?? plan.price)
-      : plan.price;
+      : isIntro
+        ? getBrandIntroPriceUsd()
+        : plan.price;
 
   return NextResponse.json({
     attemptId,
@@ -176,5 +185,13 @@ export async function GET(req: NextRequest) {
       unit: plan.unit,
       days: plan.days,
     },
+    ...(isIntro
+      ? {
+          intro: {
+            introPrice: getBrandIntroPriceUsd(),
+            regularPrice: BRAND_REGULAR_MONTHLY_PRICE_USD,
+          },
+        }
+      : {}),
   });
 }

@@ -8,6 +8,7 @@ import {
   getOrphanPaymentStats,
   getSubscribersByPlanCounts,
   getSupportSummary,
+  getIntroTrialStats,
 } from "@/lib/monetization-report";
 import { fmtNumber as fmt, fmtMoney as money } from "@/lib/admin-format";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -72,6 +73,7 @@ export default async function MonetizationReportPage() {
     orphans,
     subscribersByPlan,
     support,
+    introTrialStats,
   ] = await Promise.all([
     getMrr(),
     getStrandedSubscribers(),
@@ -82,6 +84,7 @@ export default async function MonetizationReportPage() {
     getOrphanPaymentStats(),
     getSubscribersByPlanCounts(),
     getSupportSummary(),
+    getIntroTrialStats(),
   ]);
 
   const totalSubscribers = subscribersByPlan.reduce(
@@ -124,6 +127,31 @@ export default async function MonetizationReportPage() {
               ⚠ MRR is $0 — check whether stranded subscribers (below) have
               paid time but no active subscription, or whether plans are
               misconfigured.
+            </p>
+          )}
+          {introTrialStats.enabled && introTrialStats.trialCount > 0 && (
+            <div className="mt-3 rounded bg-violet-50 px-3 py-2 text-sm">
+              <p className="font-semibold text-violet-800">
+                $1 intro trial subscribers: {fmt(introTrialStats.trialCount)}
+              </p>
+              <p className="mt-0.5 text-violet-700">
+                These subscribers are in their $
+                {introTrialStats.introPriceUsd} first month (trial). The MRR
+                above counts them at ${introTrialStats.regularPriceUsd}/mo.
+                Their actual current-month revenue is $
+                {introTrialStats.introPriceUsd}/mo each, so the effective MRR
+                is{" "}
+                {money(mrr - introTrialStats.mrrAdjustment, {
+                  fractionDigits: 2,
+                })}{" "}
+                until they roll over to the regular ${introTrialStats.regularPriceUsd}/mo rate.
+              </p>
+            </div>
+          )}
+          {introTrialStats.enabled && introTrialStats.trialCount === 0 && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              $1 intro offer is active. No subscribers are currently in
+              the trial month.
             </p>
           )}
         </CardContent>

@@ -14,6 +14,9 @@ import {
   BRAND_YEARLY_PLAN_ID,
   isAnnualBrandEnabled,
   yearlyBrandDisplayPrice,
+  isBrandIntroEnabled,
+  getBrandIntroPriceUsd,
+  BRAND_REGULAR_MONTHLY_PRICE_USD,
 } from "@/lib/billing-constants";
 import { memberHasUsedWinbackOffer } from "@/lib/billing-winback";
 
@@ -46,9 +49,13 @@ export default async function PlanCheckoutPage({
   const unit = plan.unit || "month";
   const isPaid = true;
   const isWinback = plan.id === WINBACK_PLAN_ID;
+  const isIntro = plan.id === BRAND_MONTHLY_PLAN_ID && isBrandIntroEnabled();
+  const introPrice = getBrandIntroPriceUsd();
   const priceLabel = isWinback
     ? "$1 first month, then $9/month"
-    : `$${price.toFixed(2)}/${unit}`;
+    : isIntro
+      ? `$${introPrice} first month, then $${BRAND_REGULAR_MONTHLY_PRICE_USD}/month`
+      : `$${price.toFixed(2)}/${unit}`;
   const memberId = parseInt(session.user.id, 10);
   const parsedBrandId = brandId ? parseInt(brandId, 10) : null;
   const parsedGoLive = goLiveCampaign ? parseInt(goLiveCampaign, 10) : null;
@@ -182,17 +189,21 @@ export default async function PlanCheckoutPage({
             </h1>
             <div className="mt-3 flex flex-wrap items-baseline gap-1">
               <span className="text-3xl font-bold tracking-tight text-gray-900 sm:text-4xl">
-                ${price.toFixed(2)}
+                {isIntro ? `$${introPrice}` : `$${price.toFixed(2)}`}
               </span>
               <span className="text-sm text-gray-500">
-                /{unit}
+                {isIntro
+                  ? `first month, then $${BRAND_REGULAR_MONTHLY_PRICE_USD}/month`
+                  : `/${unit}`}
                 {brand ? ` · ${brand.domain}` : " · per brand"}
               </span>
             </div>
             <p className="mt-2 text-sm text-gray-600">
               {isWinback
                 ? "$1 for your first month, then $9/month. Cancel anytime. This brand stays private until payment, then the widget can accept signups."
-                : `${plan.days || 30}-day billing cycle. Cancel anytime. This brand stays private until payment, then the widget can accept signups.`}
+                : isIntro
+                  ? `$${introPrice} first month, then $${BRAND_REGULAR_MONTHLY_PRICE_USD}/month. Cancel anytime. This brand stays private until payment, then the widget can accept signups.`
+                  : `${plan.days || 30}-day billing cycle. Cancel anytime. This brand stays private until payment, then the widget can accept signups.`}
             </p>
           </div>
 
@@ -240,12 +251,14 @@ export default async function PlanCheckoutPage({
                     Total today
                   </span>
                   <span className="text-2xl font-bold tracking-tight text-gray-900">
-                    {isWinback ? "$1.00" : priceLabel}
+                    {isWinback || isIntro
+                      ? `$${(isIntro ? introPrice : 1).toFixed(2)}`
+                      : priceLabel}
                   </span>
                 </div>
-                {isWinback && (
+                {(isWinback || isIntro) && (
                   <p className="mt-1 text-sm font-medium text-[#926efb]">
-                    Then $9/month after the first month
+                    Then ${BRAND_REGULAR_MONTHLY_PRICE_USD}/month after the first month
                   </p>
                 )}
                 {brand?.domain && (

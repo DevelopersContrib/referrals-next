@@ -11,6 +11,7 @@ import { JsonLd } from "@/components/seo/json-ld";
 import { getFooterActivity } from "@/lib/footer-activity";
 import { siteUrl } from "@/lib/site-url";
 import { useCases } from "@/lib/use-cases";
+import { OFFICIAL_SOCIAL_LINKS } from "@/lib/social-links";
 
 export const dynamic = "force-dynamic";
 
@@ -84,9 +85,9 @@ export default async function HomePage() {
         url: "https://www.referrals.com",
         logo: "https://www.referrals.com/images/logo/logo.png",
         sameAs: [
-          "https://twitter.com/referralscom",
-          "https://www.linkedin.com/company/referralscom",
-          "https://www.facebook.com/referralscom",
+          OFFICIAL_SOCIAL_LINKS.twitter,
+          OFFICIAL_SOCIAL_LINKS.linkedin,
+          OFFICIAL_SOCIAL_LINKS.facebook,
         ],
       },
       {

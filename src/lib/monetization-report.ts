@@ -10,6 +10,11 @@ import { monthlyPrice } from "@/lib/revenue";
 import { billingPeriod, type BillingPeriod } from "@/lib/billing-period";
 import { getExcludedMemberIds } from "@/lib/platform-admin";
 import { RF_SITE } from "@/lib/support-types";
+import {
+  getBrandIntroPaypalPlanId,
+  getBrandIntroPriceUsd,
+  BRAND_REGULAR_MONTHLY_PRICE_USD,
+} from "@/lib/billing-constants";
 
 // ---------------------------------------------------------------------------
 // 1. MRR — reuses the existing admin MRR calculation
@@ -681,7 +686,59 @@ export async function getSubscribersByPlanCounts(): Promise<
 }
 
 // ---------------------------------------------------------------------------
-// 9. Support replied / still waiting
+// 9. Brand intro trial subscribers
+// ---------------------------------------------------------------------------
+
+export type IntroTrialStats =
+  | { enabled: false }
+  | {
+      enabled: true;
+      trialCount: number;
+      introPriceUsd: number;
+      regularPriceUsd: number;
+      mrrAdjustment: number;
+    };
+
+/**
+ * When the $1 intro offer is active, count how many subscribers are still in
+ * their first billing month (trial). Their MRR in the main number is counted
+ * at the regular $9 rate; this section shows the adjustment.
+ */
+export async function getIntroTrialStats(): Promise<IntroTrialStats> {
+  const introPaypalPlanId = getBrandIntroPaypalPlanId();
+  if (!introPaypalPlanId) return { enabled: false };
+
+  const thirtyDaysAgo = new Date(Date.now() - 30 * 86_400_000);
+  const excludeIds = await getExcludedMemberIds();
+
+  const trialRows = await prisma.member_plan.findMany({
+    where: {
+      paypal_plan_id: introPaypalPlanId,
+      agreement_activate: { not: null },
+      agreement_cancel: null,
+      date_added: { gte: thirtyDaysAgo },
+      ...(excludeIds.length > 0
+        ? { member_id: { notIn: excludeIds } }
+        : {}),
+    },
+    select: { id: true },
+  });
+
+  const introPrice = getBrandIntroPriceUsd();
+  const trialCount = trialRows.length;
+  const mrrAdjustment = trialCount * (BRAND_REGULAR_MONTHLY_PRICE_USD - introPrice);
+
+  return {
+    enabled: true,
+    trialCount,
+    introPriceUsd: introPrice,
+    regularPriceUsd: BRAND_REGULAR_MONTHLY_PRICE_USD,
+    mrrAdjustment: Math.round(mrrAdjustment * 100) / 100,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 10. Support replied / still waiting
 // ---------------------------------------------------------------------------
 
 export type SupportSummary =

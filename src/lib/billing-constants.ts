@@ -77,3 +77,48 @@ export function getAnnualBrandPriceUsd(): number | null {
 export function yearlyBrandDisplayPrice(dbYearlyPrice: number): number {
   return getAnnualBrandPriceUsd() ?? dbYearlyPrice;
 }
+
+// ── Brand intro $1 first month (REF-INTRO-01) ─────────────────────
+//
+// Gated on BRAND_INTRO_PAYPAL_PLAN_ID being set. When absent the
+// monthly Brand checkout is completely unchanged.
+//
+// Required env vars (set by Maida / Lee in Vercel + PayPal):
+//   BRAND_INTRO_PAYPAL_PLAN_ID — PayPal billing-plan id for the $1
+//       intro offer on the existing "Referrals.com Subscription"
+//       product: billing cycle 1 = TRIAL, 1 month at $1; billing
+//       cycle 2 = REGULAR, monthly $9, no end.
+//   BRAND_INTRO_PRICE_USD      — intro price shown in the UI.
+//       Defaults to 1 when unset.
+
+/**
+ * True when the operator has configured the $1 intro offer.
+ * Check at request time, never cache across requests.
+ */
+export function isBrandIntroEnabled(): boolean {
+  return getBrandIntroPaypalPlanId() !== null;
+}
+
+/**
+ * Pre-created PayPal billing-plan id for the Brand $1 intro offer.
+ * Returns null when the offer is not configured.
+ * Empty / whitespace-only values are treated as unset.
+ */
+export function getBrandIntroPaypalPlanId(): string | null {
+  const raw = (process.env.BRAND_INTRO_PAYPAL_PLAN_ID ?? "").trim();
+  return raw.length > 0 ? raw : null;
+}
+
+/**
+ * Intro price the buyer pays for the first month.
+ * Reads from BRAND_INTRO_PRICE_USD, defaults to 1.
+ */
+export function getBrandIntroPriceUsd(): number {
+  const raw = process.env.BRAND_INTRO_PRICE_USD;
+  if (!raw) return 1;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : 1;
+}
+
+/** Regular monthly price after the intro trial ends. */
+export const BRAND_REGULAR_MONTHLY_PRICE_USD = 9;

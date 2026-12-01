@@ -3,7 +3,11 @@ import { prisma } from "@/lib/prisma";
 import { getBillingPlan, getSubscription } from "@/lib/paypal";
 import { paypalPlanNameFor } from "@/lib/billing-paypal-plan";
 import { winbackPaypalPlanName } from "@/lib/billing-winback";
-import { WINBACK_PLAN_ID } from "@/lib/billing-constants";
+import {
+  WINBACK_PLAN_ID,
+  BRAND_MONTHLY_PLAN_ID,
+  getBrandIntroPaypalPlanId,
+} from "@/lib/billing-constants";
 import { postVnocAttribution, resolveVnocPlan } from "@/lib/vnoc-attribution";
 import { handlePaidEngagementTransition } from "@/lib/engagement";
 import { getPrimaryCheckoutBrand, isVnocBrand } from "@/lib/member-subscription";
@@ -159,23 +163,33 @@ export async function activatePaidSubscription(opts: {
       return { ok: false, error: "plan_mismatch" };
     }
     if (!knownMapping) {
-      // First sale of this PayPal plan: it must be the plan we created for
-      // this internal plan (its name carries our plan id and price).
-      const paypalPlan = (await getBillingPlan(paypalPlanId).catch(() => null)) as
-        | { name?: string }
-        | null;
-      const expectedName = plan.id === WINBACK_PLAN_ID
-        ? winbackPaypalPlanName()
-        : paypalPlanNameFor(plan);
-      if (paypalPlan?.name !== expectedName) {
-        console.error(
-          `[billing] plan mismatch: paypal plan ${paypalPlanId} is not the plan for ${plan.id}`
-        );
-        await log("server_error", {
-          errorCode: "plan_mismatch",
-          errorMessage: "PayPal plan is not the plan created for this internal plan",
-        });
-        return { ok: false, error: "plan_mismatch" };
+      // Env-gated plans are created by Maida in PayPal directly, so their
+      // names won't match the auto-generated format. Trust the env var.
+      const introId = getBrandIntroPaypalPlanId();
+      const isEnvGatedIntroPlan =
+        plan.id === BRAND_MONTHLY_PLAN_ID &&
+        introId != null &&
+        paypalPlanId === introId;
+
+      if (!isEnvGatedIntroPlan) {
+        // First sale of this PayPal plan: it must be the plan we created for
+        // this internal plan (its name carries our plan id and price).
+        const paypalPlan = (await getBillingPlan(paypalPlanId).catch(() => null)) as
+          | { name?: string }
+          | null;
+        const expectedName = plan.id === WINBACK_PLAN_ID
+          ? winbackPaypalPlanName()
+          : paypalPlanNameFor(plan);
+        if (paypalPlan?.name !== expectedName) {
+          console.error(
+            `[billing] plan mismatch: paypal plan ${paypalPlanId} is not the plan for ${plan.id}`
+          );
+          await log("server_error", {
+            errorCode: "plan_mismatch",
+            errorMessage: "PayPal plan is not the plan created for this internal plan",
+          });
+          return { ok: false, error: "plan_mismatch" };
+        }
       }
     }
 

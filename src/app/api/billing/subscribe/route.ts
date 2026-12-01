@@ -11,7 +11,9 @@ import { getPrimaryCheckoutBrand } from "@/lib/member-subscription";
 import {
   WINBACK_PLAN_ID,
   BRAND_YEARLY_PLAN_ID,
+  BRAND_MONTHLY_PLAN_ID,
   getAnnualBrandPaypalPlanId,
+  getBrandIntroPaypalPlanId,
 } from "@/lib/billing-constants";
 import { resolveWinbackPaypalPlanId, memberHasUsedWinbackOffer } from "@/lib/billing-winback";
 
@@ -143,6 +145,8 @@ export async function POST(req: NextRequest) {
       paypalPlanId = await resolveWinbackPaypalPlanId();
     } else if (plan.id === BRAND_YEARLY_PLAN_ID && getAnnualBrandPaypalPlanId()) {
       paypalPlanId = getAnnualBrandPaypalPlanId();
+    } else if (plan.id === BRAND_MONTHLY_PLAN_ID && getBrandIntroPaypalPlanId()) {
+      paypalPlanId = getBrandIntroPaypalPlanId();
     } else {
       paypalPlanId = await resolvePaypalPlanId(plan);
     }

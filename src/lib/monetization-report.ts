@@ -7,6 +7,7 @@
 import { prisma } from "@/lib/prisma";
 import { computeActiveMrr, type PlanPriceInfo } from "@/lib/mrr";
 import { monthlyPrice } from "@/lib/revenue";
+import { billingPeriod, type BillingPeriod } from "@/lib/billing-period";
 import { getExcludedMemberIds } from "@/lib/platform-admin";
 import { RF_SITE } from "@/lib/support-types";
 
@@ -630,6 +631,8 @@ export type PlanSubscriberCount = {
   planId: number;
   planName: string;
   count: number;
+  /** annual or monthly — yearly plans stay yearly; nobody is moved. */
+  period: BillingPeriod;
   monthlyRevenue: number;
 };
 
@@ -668,6 +671,7 @@ export async function getSubscribersByPlanCounts(): Promise<
         planId: g.plan_id!,
         planName: plan?.name ?? `Plan #${g.plan_id}`,
         count: g._count._all,
+        period: billingPeriod(plan ?? { unit: "month", days: 30 }),
         monthlyRevenue: Math.round(
           g._count._all * (plan ? monthlyPrice(plan) : 0) * 100,
         ) / 100,

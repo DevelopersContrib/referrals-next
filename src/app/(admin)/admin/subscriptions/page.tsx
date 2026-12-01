@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { CancelSubscriptionButton } from "@/components/admin/cancel-subscription-button";
 import { fmtMoney } from "@/lib/admin-format";
+import { billingPeriodLabel } from "@/lib/billing-period";
 
 export const dynamic = "force-dynamic";
 
@@ -135,6 +136,7 @@ export default async function AdminSubscriptionsPage({
                 <TableHead className="w-14">ID</TableHead>
                 <TableHead>Subscriber</TableHead>
                 <TableHead>Plan</TableHead>
+                <TableHead>Period</TableHead>
                 <TableHead>Amount</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Started</TableHead>
@@ -166,6 +168,7 @@ export default async function AdminSubscriptionsPage({
                       <div className="text-xs text-muted-foreground">{money(s.planPrice)}</div>
                     ) : null}
                   </TableCell>
+                  <TableCell className="text-sm">{billingPeriodLabel(s.period)}</TableCell>
                   <TableCell className="text-sm tabular-nums">{money(s.amount, s.currency)}</TableCell>
                   <TableCell>
                     <Badge variant="outline" className={STATUS_STYLES[s.status]}>
@@ -204,7 +207,7 @@ export default async function AdminSubscriptionsPage({
               ))}
               {data.rows.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
+                  <TableCell colSpan={9} className="py-10 text-center text-muted-foreground">
                     No subscriptions found.
                   </TableCell>
                 </TableRow>

@@ -16,6 +16,7 @@ import {
   paypalLastPaymentSyncId,
   shouldApplyPaypalLastPayment,
 } from "@/lib/paypal-webhook-verify";
+import { renewalExtensionDays } from "@/lib/billing-period";
 
 export type ActivationFailure =
   | "missing_params"
@@ -402,12 +403,7 @@ export async function extendPaidSubscriptionPeriod(
         select: { days: true, no_of_domains: true },
       })
     : null;
-  let periodDays = days;
-  if (periodDays == null && mappedPlan) {
-    periodDays = mappedPlan.days || 30;
-  }
-  if (periodDays == null) periodDays = 30;
-  days = periodDays;
+  days = renewalExtensionDays(mappedPlan, days);
 
   const now = Date.now();
   const urlPlans = await prisma.url_plan.findMany({

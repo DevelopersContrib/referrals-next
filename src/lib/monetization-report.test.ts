@@ -343,7 +343,10 @@ describe("getSubscribersByPlanCounts", () => {
     expect(result).toHaveLength(2);
     const premium = result.find((p) => p.planId === 3);
     expect(premium?.count).toBe(2);
+    expect(premium?.period).toBe("annual");
     expect(premium?.monthlyRevenue).toBeCloseTo((1999 / 12) * 2);
+    const monthly = result.find((p) => p.planId === 2);
+    expect(monthly?.period).toBe("monthly");
   });
 });
 

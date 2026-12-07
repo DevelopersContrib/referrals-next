@@ -21,6 +21,18 @@ export function authenticateNetworkWriteKey(apiKey: string | null): boolean {
   return false;
 }
 
+/**
+ * Strict write auth for mutating network endpoints that must not accept the
+ * read key (e.g. POST /api/v1/network/campaigns).
+ */
+export function authenticateNetworkWriteKeyOnly(apiKey: string | null): boolean {
+  return networkKeyMatches(apiKey, process.env.NETWORK_WRITE_KEY);
+}
+
 export function networkWriteKeyConfigured(): boolean {
   return Boolean(process.env.NETWORK_WRITE_KEY || process.env.NETWORK_READ_KEY);
+}
+
+export function networkWriteKeyOnlyConfigured(): boolean {
+  return Boolean(process.env.NETWORK_WRITE_KEY?.trim());
 }

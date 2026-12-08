@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { extractDomainFromUrl } from "@/lib/brand-access";
 import { memberIdIsPlatformAdmin } from "@/lib/platform-admin";
+import { memberMayClaimBrandDomain } from "@/lib/vnoc-brand-claim";
 
 const DOMAIN_RE =
   /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i;
@@ -47,6 +48,22 @@ export async function POST(req: NextRequest) {
       invalid_domain: false,
       is_admin: isAdmin,
       url_link: `/brands/${existing.id}`,
+    });
+  }
+
+  const claim = await memberMayClaimBrandDomain({
+    domain,
+    isAdmin,
+    excludeBrandId,
+  });
+  if (!claim.ok) {
+    return NextResponse.json({
+      available: false,
+      invalid_domain: false,
+      reserved_vnoc: true,
+      is_admin: isAdmin,
+      url_link: "",
+      message: claim.message,
     });
   }
 

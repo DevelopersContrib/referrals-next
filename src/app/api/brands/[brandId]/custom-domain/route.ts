@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getBrandEntitlement } from "@/lib/member-subscription";
+import { denyIfBrandDomainUnverified } from "@/lib/domain-verify";
 import {
   DomainError,
   ROOT_DOMAIN,
@@ -58,6 +59,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       { status: 403 },
     );
   }
+  const unverified = await denyIfBrandDomainUnverified(c.brandId);
+  if (unverified) return unverified;
 
   const body = (await req.json().catch(() => ({}))) as { domain?: unknown };
   const domain = cleanDomain(String(body.domain ?? ""));

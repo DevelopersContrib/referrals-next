@@ -4,6 +4,10 @@ import { prisma } from "@/lib/prisma";
 import { DEFAULT_PAID_PLAN_ID } from "@/lib/billing-constants";
 import { isBrandGrowthEntitled } from "@/lib/member-subscription";
 import { publishCampaignGoLive } from "@/lib/campaign-live";
+import {
+  domainUnverifiedResponse,
+  isBrandDomainVerified,
+} from "@/lib/domain-verify";
 
 export async function POST(
   _request: Request,
@@ -25,11 +29,22 @@ export async function POST(
     where: { id, member_id: memberId },
     select: { id: true, url_id: true },
   });
-  if (!campaign) {
+  if (!campaign?.url_id) {
     return NextResponse.json({ error: "Campaign not found" }, { status: 404 });
   }
 
   const brandId = campaign.url_id;
+  const brand = await prisma.member_urls.findUnique({
+    where: { id: brandId },
+    select: {
+      domain_verified_at: true,
+      in_vnoc: true,
+      vnoc_id: true,
+    },
+  });
+  if (!brand || !isBrandDomainVerified(brand)) {
+    return domainUnverifiedResponse();
+  }
   const entitled = await isBrandGrowthEntitled(brandId);
   if (!entitled) {
     return NextResponse.json(

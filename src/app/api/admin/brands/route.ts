@@ -3,6 +3,7 @@ import { adminApiGuard } from "@/lib/require-platform-admin";
 import { prisma } from "@/lib/prisma";
 import { claimBrandSlug } from "@/lib/brand-access";
 import { guardBrandSlug } from "@/lib/brand-slug-guard";
+import { newBrandVerifyFields } from "@/lib/domain-verify";
 
 export async function GET(req: NextRequest) {
   const denied = await adminApiGuard();
@@ -79,6 +80,7 @@ export async function POST(req: NextRequest) {
         description: body.description ?? null,
         logo_url: body.logo_url ?? null,
         background_image: body.background_image ?? null,
+        ...newBrandVerifyFields(true),
       },
     });
     const slug = await claimBrandSlug(created.id, slugGuard.slug, domain);

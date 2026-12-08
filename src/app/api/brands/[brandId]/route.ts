@@ -7,6 +7,8 @@ import {
   userCanAccessBrand,
 } from "@/lib/brand-access";
 import { guardBrandSlug } from "@/lib/brand-slug-guard";
+import { vnocBrandClaimGuard } from "@/lib/vnoc-brand-claim";
+import { newDomainVerifyToken } from "@/lib/domain-verify";
 
 type RouteParams = { params: Promise<{ brandId: string }> };
 
@@ -104,6 +106,13 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
     let domain = existing.domain;
     if (url && url !== existing.url) {
       domain = extractDomainFromUrl(url);
+      const reserved = await vnocBrandClaimGuard({
+        domain,
+        memberId,
+        isAdminFromSession: isAdmin,
+        excludeBrandId: id,
+      });
+      if (reserved) return reserved;
 
       const duplicate = await prisma.member_urls.findFirst({
         where: { domain, NOT: { id } },
@@ -127,10 +136,17 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
       nextSlug = slugGuard.slug || undefined;
     }
 
+    const urlChanged = Boolean(url && url !== existing.url);
+
     const updated = await prisma.member_urls.update({
       where: { id },
       data: {
         ...(url !== undefined && { url, domain }),
+        ...(urlChanged &&
+          !isAdmin && {
+            domain_verify_token: newDomainVerifyToken(),
+            domain_verified_at: null,
+          }),
         ...(description !== undefined && { description }),
         ...(logo_url !== undefined && { logo_url }),
         ...(background_image !== undefined && { background_image }),

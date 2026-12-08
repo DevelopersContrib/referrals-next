@@ -8,6 +8,7 @@ import {
 } from "@/lib/member-subscription";
 import { sanitizeRewardInput } from "@/lib/reward-types";
 import { sanitizeWidgetSettings } from "@/lib/widget-settings";
+import { denyIfBrandDomainUnverified } from "@/lib/domain-verify";
 
 export async function GET(
   _request: NextRequest,
@@ -132,6 +133,10 @@ export async function PUT(
         : String(campaign.publish || "private");
     if (resolvedPublish === "public" && !paid) {
       return subscriptionRequiredResponse();
+    }
+    if (resolvedPublish === "public") {
+      const unverified = await denyIfBrandDomainUnverified(campaign.url_id);
+      if (unverified) return unverified;
     }
 
     const updated = await prisma.member_campaigns.update({

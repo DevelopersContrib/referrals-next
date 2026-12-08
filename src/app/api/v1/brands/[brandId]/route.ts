@@ -9,7 +9,9 @@ import {
   readJsonBody,
   invalidJsonError,
 } from "@/lib/api/helpers";
-import { checkBrandSlug } from "@/lib/brand-access";
+import { checkBrandSlug, extractDomainFromUrl } from "@/lib/brand-access";
+import { vnocBrandClaimGuard } from "@/lib/vnoc-brand-claim";
+import { newDomainVerifyToken } from "@/lib/domain-verify";
 
 export async function OPTIONS() {
   return handleCors();
@@ -74,6 +76,16 @@ export async function PUT(
     if (!parsed.ok) return invalidJsonError();
     const { url, description, logo_url, background_image, slug } = parsed.body;
 
+    if (url !== undefined && url !== existing.url) {
+      const reserved = await vnocBrandClaimGuard({
+        domain: extractDomainFromUrl(url),
+        memberId,
+        excludeBrandId: id,
+        api: true,
+      });
+      if (reserved) return reserved;
+    }
+
     let nextSlug: string | undefined;
     if (slug !== undefined && slug !== existing.slug) {
       const check = await checkBrandSlug({ slug, excludeBrandId: id });
@@ -86,6 +98,7 @@ export async function PUT(
       nextSlug = check.slug;
     }
 
+    const urlChanged = url !== undefined && url !== existing.url;
     const updated = await prisma.member_urls.update({
       where: { id },
       data: {
@@ -102,6 +115,10 @@ export async function PUT(
               return url.replace(/^https?:\/\//, "").split("/")[0];
             }
           })(),
+        }),
+        ...(urlChanged && {
+          domain_verify_token: newDomainVerifyToken(),
+          domain_verified_at: null,
         }),
       },
     });

@@ -11,6 +11,7 @@ import {
   invalidJsonError,
 } from "@/lib/api/helpers";
 import { isBrandGrowthEntitled } from "@/lib/member-subscription";
+import { denyIfBrandDomainUnverified } from "@/lib/domain-verify";
 
 export async function OPTIONS() {
   return handleCors();
@@ -98,6 +99,10 @@ export async function POST(req: NextRequest) {
         "An active subscription is required to publish referral programs.",
         403
       );
+    }
+    if (resolvedPublish === "public") {
+      const unverified = await denyIfBrandDomainUnverified(brand.id, "v1");
+      if (unverified) return unverified;
     }
 
     const campaign = await prisma.member_campaigns.create({

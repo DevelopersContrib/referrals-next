@@ -9,6 +9,8 @@ type StatusRow = {
   domain: string;
   input_url: string;
   url_id: number | null;
+  domain_verify_token: string | null;
+  domain_verified_at: Date | null;
   in_vnoc: boolean | number | null;
   website_score: number | null;
   social_score: number | null;
@@ -60,6 +62,8 @@ export async function loadAnalysisStatus(id: number): Promise<
       j.domain,
       j.input_url,
       j.url_id,
+      (SELECT mu.domain_verify_token FROM member_urls mu WHERE mu.id = j.url_id) AS domain_verify_token,
+      (SELECT mu.domain_verified_at FROM member_urls mu WHERE mu.id = j.url_id) AS domain_verified_at,
       j.in_vnoc,
       j.website_score,
       j.social_score,
@@ -232,6 +236,9 @@ export async function loadAnalysisStatus(id: number): Promise<
     inputUrl: row.input_url,
     brandId: row.url_id,
     inVnoc: Boolean(row.in_vnoc),
+    domainVerified:
+      Boolean(row.in_vnoc) || row.domain_verified_at != null,
+    verifyToken: row.domain_verify_token,
     startedAt: row.started_at ? new Date(row.started_at) : null,
     scores: {
       website: row.website_score,

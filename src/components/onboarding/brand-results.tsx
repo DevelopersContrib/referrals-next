@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
@@ -20,6 +20,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { BrandLogo } from "@/components/brands/brand-logo";
 import type { AnalysisStatus, CampaignView } from "./analysis-types";
+import { SiteVerifyCard } from "./site-verify-card";
 
 const LOGO_URL =
   "https://d1p6j71028fbjm.cloudfront.net/logos/logo-new-referral-1.png";
@@ -105,6 +106,10 @@ export function BrandResults({
   const [genFailed, setGenFailed] = useState(false);
   const triedGenerate = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  const alreadyVerified = Boolean(status.domainVerified || status.inVnoc);
+  const [domainVerified, setDomainVerified] = useState(alreadyVerified);
+  const [showVerifyStep] = useState(!alreadyVerified);
+  const markVerified = useCallback(() => setDomainVerified(true), []);
 
   const name = status.vnoc?.name || status.crawl?.name || status.domain;
   const logo = status.vnoc?.logoUrl || status.crawl?.logoUrl || null;
@@ -160,6 +165,10 @@ export function BrandResults({
 
   async function launch(c: CampaignView) {
     if (launchingId) return;
+    if (!domainVerified) {
+      setError("Verify your website first — paste the snippet in your header, then click Verify.");
+      return;
+    }
     setLaunchingId(c.id);
     setError(null);
     try {
@@ -170,6 +179,9 @@ export function BrandResults({
       });
       const data = await res.json();
       if (!res.ok) {
+        if (data.code === "DOMAIN_UNVERIFIED") {
+          setDomainVerified(false);
+        }
         setError(data.error || "Could not set up this campaign. Please try again.");
         setLaunchingId(null);
         return;
@@ -289,6 +301,16 @@ export function BrandResults({
         </div>
       )}
 
+      {status.brandId && showVerifyStep ? (
+        <SiteVerifyCard
+          brandId={status.brandId}
+          domain={status.domain}
+          token={status.verifyToken ?? null}
+          verified={domainVerified}
+          onVerified={markVerified}
+        />
+      ) : null}
+
       {/* Campaigns */}
       <div className="mt-10">
         <h2
@@ -298,8 +320,9 @@ export function BrandResults({
           Referral campaigns built for {name}
         </h2>
         <p className="mt-1 text-sm text-gray-500">
-          Pick one to start. You can preview and edit it, and it stays private
-          until you publish your brand for $9/mo.
+          {domainVerified
+            ? "Pick one to start. You can preview and edit it, and it stays private until you publish your brand for $9/mo."
+            : "Verify your website above, then pick a campaign to start."}
         </p>
         {status.brandId && (
           <p className="mt-2 text-sm text-gray-500">
@@ -382,7 +405,11 @@ export function BrandResults({
                 index={i}
                 launching={launchingId === c.id}
                 launched={launchedId === c.id}
-                disabled={launchingId !== null && launchingId !== c.id}
+                disabled={
+                  !domainVerified ||
+                  (launchingId !== null && launchingId !== c.id)
+                }
+                needsVerify={!domainVerified}
                 onLaunch={() => launch(c)}
               />
             ))}
@@ -418,6 +445,7 @@ function CampaignCard({
   launching,
   launched,
   disabled,
+  needsVerify,
   onLaunch,
 }: {
   campaign: CampaignView;
@@ -425,6 +453,7 @@ function CampaignCard({
   launching: boolean;
   launched: boolean;
   disabled: boolean;
+  needsVerify?: boolean;
   onLaunch: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -514,6 +543,8 @@ function CampaignCard({
               <>
                 <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> Setting it up…
               </>
+            ) : needsVerify ? (
+              "Verify your site first"
             ) : (
               "Use this campaign"
             )}

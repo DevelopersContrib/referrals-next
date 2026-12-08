@@ -213,9 +213,11 @@ export function BrandEditPanel({
         setDomainLink("");
       } else if (!data.available) {
         setDomainStatus(
-          data.is_admin
-            ? "This was already setup."
-            : "Domain is not available!",
+          data.reserved_vnoc
+            ? "This is a Referrals.com network brand. Only the platform team can add it."
+            : data.is_admin
+              ? "This was already setup."
+              : "Domain is not available!",
         );
         setDomainLink(data.url_link || "");
       } else {

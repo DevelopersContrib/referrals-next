@@ -490,6 +490,9 @@ model member_urls {
   referral_campaign_id Int? // the ONE campaign this brand's /go/<domain> link attributes to
   /// Owner switch: hide the "Powered by Referrals.com" link on public pages.
   hide_powered_by      Boolean   @default(false)
+  /// Header-snippet proof that the member controls this website.
+  domain_verify_token  String?   @db.VarChar(64)
+  domain_verified_at   DateTime? @db.DateTime(0)
   @@index([member_id], map: "idx_member_urls_member_id")
 }
 

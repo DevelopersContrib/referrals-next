@@ -41,6 +41,8 @@ export interface AnalysisStatus {
   inputUrl: string;
   brandId: number | null;
   inVnoc: boolean;
+  domainVerified?: boolean;
+  verifyToken?: string | null;
   scores: {
     website: number | null;
     social: number | null;

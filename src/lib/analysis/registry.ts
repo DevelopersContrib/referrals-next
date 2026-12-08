@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { hasOpenAI } from "@/lib/openai";
 import type { DiscoveredSocial, ModuleName, ModuleRunner } from "./types";
 import { lookupVnocDomain } from "./vnoc";
+import { memberIdIsPlatformAdmin } from "@/lib/platform-admin";
 import { crawlSite } from "./crawler";
 import { discoverSocialsFromHtml, mergeSocials } from "./social";
 import {
@@ -38,22 +39,31 @@ const vnocRunner: ModuleRunner = async (analysis) => {
     },
   });
 
-  if (match.matched) {
+  if (match.matched && analysis.url_id) {
+    const owner = await prisma.member_urls.findUnique({
+      where: { id: analysis.url_id },
+      select: { member_id: true },
+    });
+    const ownerIsAdmin = owner
+      ? await memberIdIsPlatformAdmin(owner.member_id)
+      : false;
+    // Never grant a free network brand to a regular member, even if analysis
+    // matched the VNOC registry (e.g. they slipped in while lookup was down).
+    if (!ownerIsAdmin) return;
+
     await prisma.brand_analysis.update({
       where: { id: analysis.id },
       data: { in_vnoc: true, vnoc_id: match.vnocDomainId ?? undefined },
     });
-    // Seed the draft brand with authoritative logo + vnoc linkage.
-    if (analysis.url_id) {
-      await prisma.member_urls.update({
-        where: { id: analysis.url_id },
-        data: {
-          in_vnoc: true,
-          vnoc_id: match.vnocDomainId ?? undefined,
-          ...(match.logoUrl ? { logo_url: match.logoUrl.slice(0, 200) } : {}),
-        },
-      });
-    }
+    await prisma.member_urls.update({
+      where: { id: analysis.url_id },
+      data: {
+        in_vnoc: true,
+        vnoc_id: match.vnocDomainId ?? undefined,
+        domain_verified_at: new Date(),
+        ...(match.logoUrl ? { logo_url: match.logoUrl.slice(0, 200) } : {}),
+      },
+    });
   }
 };
 

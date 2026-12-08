@@ -7,6 +7,9 @@ import { postVnocAttribution } from "@/lib/vnoc-attribution";
 import { enrollMemberInSignupReferral } from "@/lib/signup-referral";
 import { requestIp, verifyTurnstile } from "@/lib/turnstile";
 import { checkEmail, recordEmailCheck } from "@/lib/reoon";
+import { extractDomainFromUrl } from "@/lib/brand-access";
+import { memberMayClaimBrandDomain } from "@/lib/vnoc-brand-claim";
+import { newBrandVerifyFields } from "@/lib/domain-verify";
 
 export async function POST(req: NextRequest) {
   try {
@@ -94,20 +97,21 @@ export async function POST(req: NextRequest) {
     // Optionally create the first brand if a website was provided.
     // (Website is collected during post-signup onboarding, not at signup.)
     if (website) {
-      let domain = "";
-      try {
-        domain = new URL(website).hostname;
-      } catch {
-        domain = website.replace(/^https?:\/\//, "").split("/")[0];
-      }
-
-      await prisma.member_urls.create({
-        data: {
-          url: website,
-          member_id: member.id,
-          domain,
-        },
+      const domain = extractDomainFromUrl(website);
+      const claim = await memberMayClaimBrandDomain({
+        domain,
+        isAdmin: false,
       });
+      if (claim.ok) {
+        await prisma.member_urls.create({
+          data: {
+            url: website,
+            member_id: member.id,
+            domain,
+            ...newBrandVerifyFields(false),
+          },
+        });
+      }
     }
 
     // Credit the referring domain / member: rref cookie or body = referrer

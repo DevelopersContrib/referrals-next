@@ -5,8 +5,11 @@ import {
   canMemberAddBrand,
   subscriptionRequiredResponse,
 } from "@/lib/member-subscription";
-import { claimBrandSlug } from "@/lib/brand-access";
+import { claimBrandSlug, extractDomainFromUrl } from "@/lib/brand-access";
 import { guardBrandSlug } from "@/lib/brand-slug-guard";
+import { vnocBrandClaimGuard } from "@/lib/vnoc-brand-claim";
+import { sessionIsPlatformAdmin } from "@/lib/require-platform-admin";
+import { newBrandVerifyFields } from "@/lib/domain-verify";
 
 export async function GET() {
   try {
@@ -56,13 +59,16 @@ export async function POST(req: NextRequest) {
     const slugGuard = await guardBrandSlug({ slug, website: url });
     if (!slugGuard.ok) return slugGuard.response;
 
-    // Extract domain from URL
-    let domain = "";
-    try {
-      domain = new URL(url).hostname;
-    } catch {
-      domain = url.replace(/^https?:\/\//, "").split("/")[0];
-    }
+    const domain = extractDomainFromUrl(url);
+    const isAdmin = await sessionIsPlatformAdmin(
+      session.user as { id?: string; isAdmin?: boolean },
+    );
+    const reserved = await vnocBrandClaimGuard({
+      domain,
+      memberId,
+      isAdminFromSession: isAdmin,
+    });
+    if (reserved) return reserved;
 
     const created = await prisma.member_urls.create({
       data: {
@@ -70,6 +76,7 @@ export async function POST(req: NextRequest) {
         description: description || null,
         member_id: memberId,
         domain,
+        ...newBrandVerifyFields(isAdmin),
       },
     });
     const claimed = await claimBrandSlug(created.id, slugGuard.slug, domain);

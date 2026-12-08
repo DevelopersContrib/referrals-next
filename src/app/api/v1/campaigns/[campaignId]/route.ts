@@ -9,6 +9,7 @@ import {
   readJsonBody,
   invalidJsonError,
 } from "@/lib/api/helpers";
+import { denyIfBrandDomainUnverified } from "@/lib/domain-verify";
 
 export async function OPTIONS() {
   return handleCors();
@@ -94,6 +95,11 @@ export async function PUT(
       publish,
       num_visits,
     } = body;
+
+    if (publish === "public" && existing.url_id) {
+      const unverified = await denyIfBrandDomainUnverified(existing.url_id, "v1");
+      if (unverified) return unverified;
+    }
 
     const updated = await prisma.member_campaigns.update({
       where: { id },

@@ -11,6 +11,13 @@ import {
   kickoffJob,
 } from "@/lib/analysis/orchestrator";
 import { guardBrandSlug } from "@/lib/brand-slug-guard";
+import { extractDomainFromUrl } from "@/lib/brand-access";
+import {
+  VnocBrandReservedError,
+  vnocBrandClaimGuard,
+  vnocBrandReservedResponse,
+} from "@/lib/vnoc-brand-claim";
+import { sessionIsPlatformAdmin } from "@/lib/require-platform-admin";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -23,7 +30,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const memberId = parseInt(session.user.id, 10);
-  const isAdmin = Boolean((session.user as { isAdmin?: boolean }).isAdmin);
+  const isAdmin = await sessionIsPlatformAdmin(
+    session.user as { id?: string; isAdmin?: boolean },
+  );
 
   let body: { url?: string; brandId?: number; slug?: string; source?: string };
   try {
@@ -99,14 +108,30 @@ export async function POST(req: NextRequest) {
   const slugGuard = await guardBrandSlug({ slug: body.slug, website: raw });
   if (!slugGuard.ok) return slugGuard.response;
 
-  const { analysis, brandId, slug } = await createAnalysisJob(
+  const reserved = await vnocBrandClaimGuard({
+    domain: extractDomainFromUrl(raw),
     memberId,
-    raw,
-    slugGuard.slug,
-  );
+    isAdminFromSession: isAdmin,
+  });
+  if (reserved) return reserved;
+
+  let analysis;
+  let brandId: number;
+  let slug: string;
+  try {
+    const created = await createAnalysisJob(memberId, raw, slugGuard.slug);
+    analysis = created.analysis;
+    brandId = created.brandId;
+    slug = created.slug;
+  } catch (err) {
+    if (err instanceof VnocBrandReservedError) {
+      return vnocBrandReservedResponse();
+    }
+    throw err;
+  }
 
   // Kick off before responding so the job cannot stay pending if after() is dropped.
-  await kickoffJob(analysis.id);
+  await kickoffJob(analysis!.id);
 
   return NextResponse.json(
     { jobId: analysis.id, brandId, slug },

@@ -7,6 +7,7 @@ import {
   isBrandGrowthEntitled,
   subscriptionRequiredResponse,
 } from "@/lib/member-subscription";
+import { denyIfBrandDomainUnverified } from "@/lib/domain-verify";
 
 export async function GET(request: NextRequest) {
   const session = await auth();
@@ -123,6 +124,10 @@ export async function POST(request: NextRequest) {
           : "private";
     if (resolvedPublish === "public" && !paid) {
       return subscriptionRequiredResponse();
+    }
+    if (resolvedPublish === "public") {
+      const unverified = await denyIfBrandDomainUnverified(brand.id);
+      if (unverified) return unverified;
     }
 
     const campaign = await prisma.member_campaigns.create({

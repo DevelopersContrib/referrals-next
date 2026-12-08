@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { userCanAccessBrand } from "@/lib/brand-access";
 import { getBrandEntitlement } from "@/lib/member-subscription";
+import { denyIfBrandDomainUnverified } from "@/lib/domain-verify";
 import {
   DomainError,
   RESERVED_SUBDOMAINS,
@@ -57,6 +58,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       { status: 403 },
     );
   }
+  const unverified = await denyIfBrandDomainUnverified(c.brandId);
+  if (unverified) return unverified;
 
   const body = (await req.json().catch(() => ({}))) as { subdomain?: unknown };
   const subdomain = String(body.subdomain ?? "").toLowerCase().trim();

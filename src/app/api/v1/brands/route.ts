@@ -10,7 +10,10 @@ import {
   invalidJsonError,
 } from "@/lib/api/helpers";
 import { canMemberAddBrand } from "@/lib/member-subscription";
-import { checkBrandSlug, claimBrandSlug } from "@/lib/brand-access";
+import { checkBrandSlug, claimBrandSlug, extractDomainFromUrl } from "@/lib/brand-access";
+import { vnocBrandClaimGuard } from "@/lib/vnoc-brand-claim";
+import { newBrandVerifyFields } from "@/lib/domain-verify";
+import { memberIdIsPlatformAdmin } from "@/lib/platform-admin";
 
 export async function OPTIONS() {
   return handleCors();
@@ -84,12 +87,13 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    let domain = "";
-    try {
-      domain = new URL(url).hostname;
-    } catch {
-      domain = url.replace(/^https?:\/\//, "").split("/")[0];
-    }
+    const domain = extractDomainFromUrl(url);
+    const reserved = await vnocBrandClaimGuard({
+      domain,
+      memberId,
+      api: true,
+    });
+    if (reserved) return reserved;
 
     const created = await prisma.member_urls.create({
       data: {
@@ -97,6 +101,7 @@ export async function POST(req: NextRequest) {
         description: description || null,
         member_id: memberId,
         domain,
+        ...newBrandVerifyFields(await memberIdIsPlatformAdmin(memberId)),
       },
     });
     const claimed = await claimBrandSlug(created.id, slug, domain);

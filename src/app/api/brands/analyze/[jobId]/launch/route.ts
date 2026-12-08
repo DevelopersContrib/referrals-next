@@ -7,6 +7,10 @@ import {
   isBrandGrowthEntitled,
   isVnocBrand,
 } from "@/lib/member-subscription";
+import {
+  domainUnverifiedResponse,
+  isBrandDomainVerified,
+} from "@/lib/domain-verify";
 import { DEFAULT_PAID_PLAN_ID } from "@/lib/billing-constants";
 import {
   readSuggestionPayload,
@@ -94,6 +98,10 @@ async function launchCampaign(id: number, memberId: number, body: LaunchBody) {
       });
   if (!suggestion) {
     return NextResponse.json({ error: "No campaign suggestion found" }, { status: 404 });
+  }
+
+  if (!isBrandDomainVerified(brand)) {
+    return domainUnverifiedResponse();
   }
 
   const vnoc = isVnocBrand(brand);

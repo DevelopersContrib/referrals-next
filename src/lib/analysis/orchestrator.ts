@@ -25,6 +25,9 @@ import {
   isModuleName,
   type ModuleName,
 } from "./types";
+import { assertMemberMayClaimBrandDomain } from "@/lib/vnoc-brand-claim";
+import { newBrandVerifyFields } from "@/lib/domain-verify";
+import { memberIdIsPlatformAdmin } from "@/lib/platform-admin";
 
 const MAX_ATTEMPTS = 3;
 const TERMINAL = ["done", "failed"];
@@ -58,10 +61,17 @@ export async function createAnalysisJob(
 ) {
   const input_url = normalizeInputUrl(rawUrl);
   const domain = extractDomainFromUrl(input_url);
+  await assertMemberMayClaimBrandDomain({ domain, memberId });
+  const admin = await memberIdIsPlatformAdmin(memberId);
 
   // Draft brand so the analysis can seed logo/vnoc onto it immediately.
   const brand = await prisma.member_urls.create({
-    data: { url: input_url, member_id: memberId, domain },
+    data: {
+      url: input_url,
+      member_id: memberId,
+      domain,
+      ...newBrandVerifyFields(admin),
+    },
   });
 
   // Reserve the public address up front — the member was shown it before they

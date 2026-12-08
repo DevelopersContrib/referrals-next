@@ -13,6 +13,7 @@ import {
   UNLIMITED_PLAN_ID,
 } from "@/lib/billing-constants";
 import { buildBrandedEngagementEmail } from "@/lib/engagement-email-templates";
+import { buildReminderUnsubscribeUrl } from "@/lib/email-unsubscribe";
 
 function isPrismaMissingTableOrColumn(err: unknown): boolean {
   if (typeof err !== "object" || err === null) return false;
@@ -187,6 +188,29 @@ export function isFollowupEnabled(): boolean {
   return process.env.UNPAID_FOLLOWUP_EMAILS_ENABLED === "true";
 }
 
+// ─── Who never gets one ──────────────────────────────────────────────────────
+
+/** Row step that marks a member who clicked "stop these emails" (brand_id 0). */
+export const FOLLOWUP_UNSUBSCRIBED_STEP = "unsubscribed";
+
+/** Big platforms people type in as "their" brand; nobody here owns them. */
+const PLATFORM_DOMAINS = [
+  "gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "icloud.com",
+  "facebook.com", "instagram.com", "tiktok.com", "youtube.com", "twitter.com", "x.com",
+  "linkedin.com", "whatsapp.com", "t.me", "telegram.org", "google.com", "amazon.com",
+  "example.com", "yourbrand.com", "test.com", "localhost",
+];
+
+/** Why a brand domain is not worth a reminder (not a real site of theirs), or null. */
+export function junkBrandDomainReason(domain: string | null | undefined): string | null {
+  const d = (domain || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
+  if (!d) return "empty";
+  if (d.endsWith(".") || !/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(d)) return "not_a_domain";
+  if (PLATFORM_DOMAINS.some((p) => d === p || d.endsWith(`.${p}`))) return "platform_domain";
+  if (/^(local|test|demo|sample)\./.test(d)) return "test_domain";
+  return null;
+}
+
 // ─── Core logic ──────────────────────────────────────────────────────────────
 
 type FollowupPrisma = Pick<
@@ -326,15 +350,30 @@ async function findUnpaidBrands(
 
   const memberIds = [...new Set(unpaid.map((b) => b.member_id))];
   const members = await prisma.members.findMany({
-    where: { id: { in: memberIds } },
+    // Verified people only; never our own team or admins.
+    where: { id: { in: memberIds }, is_verified: true, is_team: false, NOT: { is_admin: true } },
     select: { id: true, name: true, email: true },
   });
   const memberMap = new Map(members.map((m) => [m.id, m]));
+  const unsubscribed = new Set(
+    (
+      await prisma.unpaid_followup_sends
+        .findMany({
+          where: { member_id: { in: memberIds }, step: FOLLOWUP_UNSUBSCRIBED_STEP },
+          select: { member_id: true },
+        })
+        .catch((err: unknown) => {
+          if (isPrismaMissingTableOrColumn(err)) return [];
+          throw err;
+        })
+    ).map((r) => r.member_id),
+  );
 
   return unpaid
     .map((b) => {
       const m = memberMap.get(b.member_id);
-      if (!m || !m.email) return null;
+      if (!m || !m.email || unsubscribed.has(m.id)) return null;
+      if (junkBrandDomainReason(b.domain)) return null;
       return {
         brandId: b.id,
         brandDomain: b.domain,
@@ -425,6 +464,7 @@ function renderEmail(
   draft: EmailDraft,
   firstName: string,
   siteUrl: string,
+  unsubscribeUrl?: string,
 ): { subject: string; html: string } {
   const subject = draft.subject
     .replace(/\{\{firstname\}\}/g, firstName);
@@ -433,15 +473,44 @@ function renderEmail(
   const ctaHref = draft.ctaHref
     .replace(/\{\{siteUrl\}\}/g, siteUrl);
 
-  const html = buildBrandedEngagementEmail({
+  let html = buildBrandedEngagementEmail({
     heading: draft.heading.replace(/\{\{firstname\}\}/g, firstName),
     bodyHtml: bodyHtml.replace(/\{\{siteUrl\}\}/g, siteUrl),
     ctaLabel: draft.ctaLabel,
     ctaHref,
   }).replace(/\{\{siteUrl\}\}/g, siteUrl);
 
+  if (unsubscribeUrl) {
+    html += `
+<div style="max-width:560px;margin:0 auto;padding:14px 24px;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:1.5;color:#a8a29e;">
+  You're getting this because you added a brand on Referrals.com.
+  <a href="${unsubscribeUrl}" style="color:#78716c;">Stop these reminders</a>
+</div>`;
+  }
+
   return { subject, html };
 }
+
+/** Render one reminder exactly as it would be sent (for previews and test sends). */
+export function renderFollowupEmail(opts: {
+  step: FollowupStep;
+  brandDomain: string;
+  brandId: number;
+  firstName: string;
+  memberId: number;
+  email: string;
+  siteUrl?: string;
+}): { subject: string; html: string } {
+  const siteUrl = opts.siteUrl || process.env.NEXT_PUBLIC_APP_URL || "https://referrals.com";
+  return renderEmail(
+    getFollowupEmailDraft(opts.step, opts.brandDomain, opts.brandId),
+    opts.firstName,
+    siteUrl,
+    buildReminderUnsubscribeUrl(opts.memberId, opts.email),
+  );
+}
+
+type UnpaidBrand = Awaited<ReturnType<typeof findUnpaidBrands>>[number];
 
 export async function runUnpaidFollowup(
   prisma: FollowupPrisma,
@@ -474,125 +543,95 @@ export async function runUnpaidFollowup(
   }
 
   const unpaidBrands = await findUnpaidBrands(prisma, { now });
+  const abandonedPairs = await findAbandonedCheckoutBrands(prisma, { now });
+  const abandonedKeys = new Set(abandonedPairs.map((a) => `${a.memberId}:${a.brandId}`));
 
-  // Time-based steps (day0, day1, day3, day7)
-  for (const brand of unpaidBrands) {
-    const step = pickTimeStep(brand.brandCreatedAt, now);
-    if (!step) continue;
-
-    result.evaluated++;
-
-    if (await alreadySent(prisma, brand.memberId, brand.brandId, step)) {
-      result.skipped++;
-      result.details.push({
-        memberId: brand.memberId,
-        brandId: brand.brandId,
-        step,
-        action: "skipped",
-        reason: "already_sent",
-      });
-      continue;
-    }
-
-    const draft = getFollowupEmailDraft(step, brand.brandDomain, brand.brandId);
-    const firstName = brand.memberName.split(/\s/)[0] || "there";
-
-    if (dryRun) {
-      await recordSend(prisma, brand.memberId, brand.brandId, step, true);
-      result.sent++;
-      result.details.push({
-        memberId: brand.memberId,
-        brandId: brand.brandId,
-        step,
-        action: "dry_run",
-      });
-      continue;
-    }
-
-    try {
-      const { subject, html } = renderEmail(draft, firstName, siteUrl);
-      await sendEmail({
-        to: brand.memberEmail,
-        subject,
-        fromName: "Referrals.com",
-        html,
-      });
-      await recordSend(prisma, brand.memberId, brand.brandId, step, false);
-      result.sent++;
-      result.details.push({
-        memberId: brand.memberId,
-        brandId: brand.brandId,
-        step,
-        action: "sent",
-      });
-    } catch (err) {
-      console.error(`[unpaid-followup] failed to send ${step} to member ${brand.memberId}:`, err);
-      result.errors++;
-      result.details.push({
-        memberId: brand.memberId,
-        brandId: brand.brandId,
-        step,
-        action: "error",
-        reason: err instanceof Error ? err.message : "unknown",
-      });
+  // One brand per person: the one they tried to pay for, else their newest.
+  // Without this, someone with three brands gets three emails a day.
+  const primary = new Map<number, UnpaidBrand>();
+  for (const b of unpaidBrands) {
+    const cur = primary.get(b.memberId);
+    const abandoned = abandonedKeys.has(`${b.memberId}:${b.brandId}`);
+    const curAbandoned = cur ? abandonedKeys.has(`${cur.memberId}:${cur.brandId}`) : false;
+    if (!cur || (abandoned && !curAbandoned) || (abandoned === curAbandoned && b.brandCreatedAt > cur.brandCreatedAt)) {
+      primary.set(b.memberId, b);
     }
   }
 
-  // Abandoned checkout step
-  const abandonedPairs = await findAbandonedCheckoutBrands(prisma, { now });
-  const brandMap = new Map(unpaidBrands.map((b) => [`${b.memberId}:${b.brandId}`, b]));
+  // At most one email per person per run. "Didn't finish checkout" goes first.
+  for (const brand of primary.values()) {
+    const steps: FollowupStep[] = [];
+    if (abandonedKeys.has(`${brand.memberId}:${brand.brandId}`)) steps.push("abandoned");
+    const timeStep = pickTimeStep(brand.brandCreatedAt, now);
+    if (timeStep) steps.push(timeStep);
 
-  for (const { memberId, brandId } of abandonedPairs) {
-    const brand = brandMap.get(`${memberId}:${brandId}`);
-    if (!brand) continue; // brand already paid or is VNOC
+    for (const step of steps) {
+      result.evaluated++;
 
-    result.evaluated++;
+      if (await alreadySent(prisma, brand.memberId, brand.brandId, step)) {
+        result.skipped++;
+        result.details.push({
+          memberId: brand.memberId,
+          brandId: brand.brandId,
+          step,
+          action: "skipped",
+          reason: "already_sent",
+        });
+        continue;
+      }
 
-    if (await alreadySent(prisma, memberId, brandId, "abandoned")) {
-      result.skipped++;
-      result.details.push({
-        memberId,
-        brandId,
-        step: "abandoned",
-        action: "skipped",
-        reason: "already_sent",
-      });
-      continue;
-    }
+      if (dryRun) {
+        await recordSend(prisma, brand.memberId, brand.brandId, step, true);
+        result.sent++;
+        result.details.push({ memberId: brand.memberId, brandId: brand.brandId, step, action: "dry_run" });
+        break;
+      }
 
-    const draft = getFollowupEmailDraft("abandoned", brand.brandDomain, brandId);
-    const firstName = brand.memberName.split(/\s/)[0] || "there";
-
-    if (dryRun) {
-      await recordSend(prisma, memberId, brandId, "abandoned", true);
-      result.sent++;
-      result.details.push({ memberId, brandId, step: "abandoned", action: "dry_run" });
-      continue;
-    }
-
-    try {
-      const { subject, html } = renderEmail(draft, firstName, siteUrl);
-      await sendEmail({
-        to: brand.memberEmail,
-        subject,
-        fromName: "Referrals.com",
-        html,
-      });
-      await recordSend(prisma, memberId, brandId, "abandoned", false);
-      result.sent++;
-      result.details.push({ memberId, brandId, step: "abandoned", action: "sent" });
-    } catch (err) {
-      console.error(`[unpaid-followup] abandoned email failed for member ${memberId}:`, err);
-      result.errors++;
-      result.details.push({
-        memberId,
-        brandId,
-        step: "abandoned",
-        action: "error",
-        reason: err instanceof Error ? err.message : "unknown",
-      });
+      try {
+        const firstName = brand.memberName.split(/\s/)[0] || "there";
+        const { subject, html } = renderEmail(
+          getFollowupEmailDraft(step, brand.brandDomain, brand.brandId),
+          firstName,
+          siteUrl,
+          buildReminderUnsubscribeUrl(brand.memberId, brand.memberEmail),
+        );
+        await sendEmail({
+          to: brand.memberEmail,
+          subject,
+          fromName: "Referrals.com",
+          html,
+        });
+        await recordSend(prisma, brand.memberId, brand.brandId, step, false);
+        result.sent++;
+        result.details.push({ memberId: brand.memberId, brandId: brand.brandId, step, action: "sent" });
+      } catch (err) {
+        console.error(`[unpaid-followup] failed to send ${step} to member ${brand.memberId}:`, err);
+        result.errors++;
+        result.details.push({
+          memberId: brand.memberId,
+          brandId: brand.brandId,
+          step,
+          action: "error",
+          reason: err instanceof Error ? err.message : "unknown",
+        });
+      }
+      break;
     }
   }
 
   return result;
+}
+
+/** Record that this member asked to stop the reminders. Safe to call twice. */
+export async function unsubscribeFromFollowups(
+  prisma: Pick<PrismaClient, "unpaid_followup_sends">,
+  memberId: number,
+): Promise<void> {
+  await prisma.unpaid_followup_sends.upsert({
+    where: {
+      member_id_brand_id_step: { member_id: memberId, brand_id: 0, step: FOLLOWUP_UNSUBSCRIBED_STEP },
+    },
+    create: { member_id: memberId, brand_id: 0, step: FOLLOWUP_UNSUBSCRIBED_STEP, dry_run: false },
+    update: {},
+  });
 }

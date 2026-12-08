@@ -2,7 +2,7 @@
  * Lightweight unsubscribe URL helpers for engagement emails.
  * Full preference center can be wired later; tokens remain stable.
  */
-import { createHmac } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 function siteUrl(): string {
   return (
@@ -29,4 +29,17 @@ export function buildUnsubscribePageUrl(memberId: number, email: string): string
 export function buildOneClickUnsubscribeUrl(memberId: number, email: string): string {
   const t = encodeURIComponent(sign(memberId, email));
   return `${siteUrl()}/api/unsubscribe?m=${memberId}&e=${encodeURIComponent(email.trim())}&t=${t}`;
+}
+
+/** True when t is the signature for this member and email. */
+export function verifyUnsubscribeToken(memberId: number, email: string, t: string): boolean {
+  const want = Buffer.from(sign(memberId, email));
+  const got = Buffer.from(t || "");
+  return want.length === got.length && timingSafeEqual(want, got);
+}
+
+/** Stops the unpaid-brand reminder emails for this member (no login needed). */
+export function buildReminderUnsubscribeUrl(memberId: number, email: string): string {
+  const t = encodeURIComponent(sign(memberId, email));
+  return `${siteUrl()}/api/public/unsubscribe-reminders?m=${memberId}&e=${encodeURIComponent(email.trim())}&t=${t}`;
 }

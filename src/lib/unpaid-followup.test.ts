@@ -200,3 +200,125 @@ describe("isBrandEntitledPaid", () => {
     expect(await isBrandEntitledPaid(prisma, 11, 1, null)).toBe(false);
   });
 });
+
+describe("junkBrandDomainReason", () => {
+  it("lets real business domains through", async () => {
+    const { junkBrandDomainReason } = await import("./unpaid-followup");
+    for (const d of ["shopliy.com", "fabiusbarbershop.pt", "www.usefriction.com", "play.rebet.app"]) {
+      expect(junkBrandDomainReason(d)).toBeNull();
+    }
+  });
+
+  it("drops platforms, placeholders and broken domains", async () => {
+    const { junkBrandDomainReason } = await import("./unpaid-followup");
+    for (const d of ["gmail.com", "facebook.com", "instagram.com", "yourbrand.com", "teachunnar.co.", "mndea.p", "local.xyz", "", "t.me"]) {
+      expect(junkBrandDomainReason(d)).not.toBeNull();
+    }
+  });
+});
+
+describe("runUnpaidFollowup (dry run)", () => {
+  const now = new Date("2026-12-08T09:00:00Z");
+  const day = 86400000;
+
+  function makePrisma(opts: {
+    brands: { id: number; domain: string; member_id: number; date_added: Date }[];
+    members: { id: number; name: string; email: string }[];
+    abandoned?: { member_id: number; brand_id: number }[];
+    sent?: { member_id: number; brand_id: number; step: string }[];
+    unsubscribed?: number[];
+  }) {
+    const upserts: unknown[] = [];
+    const prisma = {
+      member_urls: {
+        findMany: vi.fn().mockImplementation(({ where }: { where: { member_id?: number } }) =>
+          Promise.resolve(where?.member_id ? [] : opts.brands.map((b) => ({ ...b, plan_expiry: null }))),
+        ),
+      },
+      members: {
+        findUnique: vi.fn().mockResolvedValue({ plan_id: null, plan_expiry: null }),
+        findMany: vi.fn().mockResolvedValue(opts.members),
+      },
+      url_plan: { findFirst: vi.fn().mockResolvedValue(null) },
+      plans: { findUnique: vi.fn().mockResolvedValue(null) },
+      billing_checkout_attempts: { findMany: vi.fn().mockResolvedValue(opts.abandoned ?? []) },
+      unpaid_followup_sends: {
+        count: vi.fn().mockImplementation(({ where }: { where: { member_id: number; brand_id: number; step: string } }) =>
+          Promise.resolve(
+            (opts.sent ?? []).some((s) => s.member_id === where.member_id && s.brand_id === where.brand_id && s.step === where.step) ? 1 : 0,
+          ),
+        ),
+        findMany: vi.fn().mockResolvedValue((opts.unsubscribed ?? []).map((member_id) => ({ member_id }))),
+        upsert: vi.fn().mockImplementation((a: unknown) => {
+          upserts.push(a);
+          return Promise.resolve({});
+        }),
+      },
+    };
+    return { prisma: prisma as never, upserts };
+  }
+
+  it("sends one email per person, preferring the brand they tried to pay for", async () => {
+    const { runUnpaidFollowup } = await import("./unpaid-followup");
+    const { prisma } = makePrisma({
+      brands: [
+        { id: 3, domain: "primefinds.com", member_id: 1, date_added: now },
+        { id: 2, domain: "allinone.com", member_id: 1, date_added: now },
+        { id: 1, domain: "shopliy.com", member_id: 1, date_added: new Date(now.getTime() - 1000) },
+      ],
+      members: [{ id: 1, name: "Jeg Cobb", email: "j@example.org" }],
+      abandoned: [{ member_id: 1, brand_id: 1 }],
+    });
+    const r = await runUnpaidFollowup(prisma, { dryRun: true, now });
+    expect(r.details.filter((d) => d.action === "dry_run")).toEqual([
+      { memberId: 1, brandId: 1, step: "abandoned", action: "dry_run" },
+    ]);
+  });
+
+  it("moves on to the time-based step once 'abandoned' went out", async () => {
+    const { runUnpaidFollowup } = await import("./unpaid-followup");
+    const { prisma } = makePrisma({
+      brands: [{ id: 1, domain: "shopliy.com", member_id: 1, date_added: new Date(now.getTime() - 2 * day) }],
+      members: [{ id: 1, name: "Jeg", email: "j@example.org" }],
+      abandoned: [{ member_id: 1, brand_id: 1 }],
+      sent: [{ member_id: 1, brand_id: 1, step: "abandoned" }],
+    });
+    const r = await runUnpaidFollowup(prisma, { dryRun: true, now });
+    expect(r.details.find((d) => d.action === "dry_run")?.step).toBe("day1");
+  });
+
+  it("skips unsubscribed people, unverified/team members and junk domains", async () => {
+    const { runUnpaidFollowup } = await import("./unpaid-followup");
+    const { prisma } = makePrisma({
+      brands: [
+        { id: 1, domain: "realshop.com", member_id: 1, date_added: now },
+        { id: 2, domain: "gmail.com", member_id: 2, date_added: now },
+        { id: 3, domain: "goodbrand.com", member_id: 3, date_added: now },
+        { id: 4, domain: "another.com", member_id: 4, date_added: now }, // not returned by members query (unverified/team)
+      ],
+      members: [
+        { id: 1, name: "A", email: "a@example.org" },
+        { id: 2, name: "B", email: "b@example.org" },
+        { id: 3, name: "C", email: "c@example.org" },
+      ],
+      unsubscribed: [3],
+    });
+    const r = await runUnpaidFollowup(prisma, { dryRun: true, now });
+    expect(r.details.map((d) => d.memberId)).toEqual([1]);
+  });
+});
+
+describe("renderFollowupEmail", () => {
+  it("includes a signed stop-reminders link", async () => {
+    const { renderFollowupEmail } = await import("./unpaid-followup");
+    const { verifyUnsubscribeToken } = await import("./email-unsubscribe");
+    const { html } = renderFollowupEmail({
+      step: "abandoned", brandDomain: "shopliy.com", brandId: 9, firstName: "Jeg", memberId: 42, email: "j@example.org",
+      siteUrl: "https://referrals.com",
+    });
+    const m = html.match(/unsubscribe-reminders\?m=42&e=([^&]+)&t=([^"]+)"/);
+    expect(m).not.toBeNull();
+    expect(verifyUnsubscribeToken(42, decodeURIComponent(m![1]), decodeURIComponent(m![2]))).toBe(true);
+    expect(verifyUnsubscribeToken(43, "j@example.org", decodeURIComponent(m![2]))).toBe(false);
+  });
+});

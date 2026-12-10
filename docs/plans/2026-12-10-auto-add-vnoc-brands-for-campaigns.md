@@ -21,8 +21,11 @@ though it is a VNOC domain:
 
 When `findVnocBrand` finds nothing, check VNOC before saying "no VNOC brand":
 
-1. Look up the domain in VNOC server-side with `GET {VNOC_API_URL}/api/v1/mcp/domains/truth?domain=<domain>`, using
-   the VNOC MCP key from a server env var.
+1. Look up the domain in VNOC server-side with `GET {VNOC_API_URL}/api/v1/mcp/domains/truth?domain=<domain>`, header
+   `x-api-key: VNOC_EXTERNAL_API_KEY`. Use exactly these two env names. Neither is set on Referrals' Vercel production yet
+   (checked 12-10); Maida adds them: `VNOC_API_URL=https://api.vnoc.com`, and `VNOC_EXTERNAL_API_KEY` = the same
+   value app.vnoc.com uses. VNOC's MCP routes accept only that one key. If either is missing, log it and return
+   'no VNOC brand' as today.
 2. If VNOC has it (a numeric domain id):
    - Create the `member_urls` row: `domain`, `vnoc_id = <VNOC domain id>`, `in_vnoc = true`, brand name = the `brand`
      sent in the request.
@@ -50,7 +53,7 @@ Don't change: the auth (NETWORK_WRITE_KEY), the response shape, MRR's exclusion 
 > `member_urls.vnoc_id`.
 >
 > In `src/lib/network-campaign.ts`: when `findVnocBrand` finds no row, look the domain up in VNOC
-> (`GET {VNOC_API_URL}/api/v1/mcp/domains/truth?domain=`, x-api-key from a server env var). If VNOC returns a
+> (`GET {VNOC_API_URL}/api/v1/mcp/domains/truth?domain=`, header `x-api-key: process.env.VNOC_EXTERNAL_API_KEY`; both env vars must be set on Vercel production). If VNOC returns a
 > domain id, create the `member_urls` row (`domain`, `vnoc_id`, `in_vnoc=true`, brand from the request, owner
 > `member_id` = the same one the existing VNOC brand rows use), inside the same transaction with a re-check, then
 > continue to create/return the campaign as today. If VNOC says no or can't be reached, keep returning

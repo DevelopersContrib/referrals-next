@@ -25,13 +25,55 @@ const db = vi.hoisted(() => {
     rewards: [] as { campaign_id: number; token_symbol: string | null; token_amount: string | null }[],
     widgets: [] as { campaign_id: number }[],
     nextCampaignId: 1000,
+    nextBrandId: 500,
   };
 
-  const tx = {
-    member_urls: {
-      findUnique: async ({ where }: { where: { id: number } }) =>
-        state.brands.find((b) => b.id === where.id) ?? null,
-      updateMany: async ({
+  function findVnocRow(where: {
+    NOT?: { vnoc_id: null };
+    OR?: { domain: string }[];
+  }) {
+    const vnoc = state.brands.filter((b) => b.vnoc_id != null);
+    if (where.OR?.length) {
+      const domains = where.OR.map((o) => o.domain);
+      return vnoc.find((b) => domains.includes(b.domain)) ?? null;
+    }
+    return vnoc.slice().sort((a, b) => a.id - b.id)[0] ?? null;
+  }
+
+  const memberUrls = {
+    findFirst: async ({
+      where,
+    }: {
+      where: {
+        NOT?: { vnoc_id: null };
+        OR?: { domain: string }[];
+      };
+    }) => findVnocRow(where),
+    findUnique: async ({ where }: { where: { id: number } }) =>
+      state.brands.find((b) => b.id === where.id) ?? null,
+    create: async ({
+      data,
+    }: {
+      data: {
+        domain: string;
+        member_id: number;
+        vnoc_id: number;
+        url?: string;
+        in_vnoc?: boolean;
+        description?: string | null;
+      };
+    }) => {
+      const row: Brand = {
+        id: state.nextBrandId++,
+        domain: data.domain,
+        member_id: data.member_id,
+        vnoc_id: data.vnoc_id,
+        referral_campaign_id: null,
+      };
+      state.brands.push(row);
+      return row;
+    },
+    updateMany: async ({
         where,
         data,
       }: {
@@ -45,7 +87,10 @@ const db = vi.hoisted(() => {
         brand.referral_campaign_id = data.referral_campaign_id;
         return { count: 1 };
       },
-    },
+  };
+
+  const tx = {
+    member_urls: memberUrls,
     member_campaigns: {
       create: async ({ data }: { data: Omit<Campaign, "id"> }) => {
         const row = { ...data, id: state.nextCampaignId++ };
@@ -88,23 +133,7 @@ const db = vi.hoisted(() => {
   };
 
   const prisma = {
-    member_urls: {
-      findFirst: async ({
-        where,
-      }: {
-        where: {
-          NOT: { vnoc_id: null };
-          OR: { domain: string }[];
-        };
-      }) => {
-        const domains = where.OR.map((o) => o.domain);
-        return (
-          state.brands.find(
-            (b) => b.vnoc_id != null && domains.includes(b.domain),
-          ) ?? null
-        );
-      },
-    },
+    member_urls: memberUrls,
     $transaction: async <T>(fn: (client: typeof tx) => Promise<T>) => fn(tx),
   };
 
@@ -116,8 +145,13 @@ vi.mock("@/lib/prisma", async (importOriginal) => {
   return { ...actual, prisma: db.prisma };
 });
 
-const { createNetworkCampaign, networkReferralLinkFormat, NETWORK_DEFAULT_TOKEN_AMOUNT } =
-  await import("./network-campaign");
+const {
+  createNetworkCampaign,
+  networkReferralLinkFormat,
+  NETWORK_DEFAULT_TOKEN_AMOUNT,
+  vnocDomainIdFromTruth,
+  lookupVnocDomainIdFromApi,
+} = await import("./network-campaign");
 const { networkKeyMatches, authenticateNetworkWriteKeyOnly } = await import(
   "./network-auth"
 );
@@ -151,7 +185,11 @@ describe("createNetworkCampaign", () => {
     db.state.rewards = [];
     db.state.widgets = [];
     db.state.nextCampaignId = 1000;
+    db.state.nextBrandId = 500;
     process.env.NEXT_PUBLIC_APP_URL = "https://www.referrals.com";
+    delete process.env.VNOC_API_URL;
+    delete process.env.VNOC_EXTERNAL_API_KEY;
+    delete process.env.VNOC_API_KEY;
   });
 
   it("returns 404-shaped result for a non-VNOC domain and creates nothing", async () => {
@@ -278,5 +316,122 @@ describe("createNetworkCampaign", () => {
     expect(db.state.brands[0].referral_campaign_id).toBe(ra.campaign_id);
 
     db.tx.member_urls.updateMany = originalUpdate;
+  });
+
+  it("lazy-creates a VNOC brand from truth lookup then creates the campaign", async () => {
+    db.state.brands.push({
+      id: 10,
+      domain: "handyman.com",
+      member_id: 36,
+      vnoc_id: 10231,
+      referral_campaign_id: 77,
+    });
+    const r = await createNetworkCampaign(
+      {
+        domain: "mortgagerefi.com",
+        brand: "MortgageRefi",
+        offer: "$5 in tokens",
+      },
+      { vnocTruthLookup: async () => 16537 },
+    );
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.created).toBe(true);
+    expect(r.domain).toBe("mortgagerefi.com");
+    const createdBrand = db.state.brands.find((b) => b.domain === "mortgagerefi.com");
+    expect(createdBrand).toMatchObject({
+      vnoc_id: 16537,
+      member_id: 36,
+      referral_campaign_id: r.campaign_id,
+    });
+    expect(db.state.campaigns).toHaveLength(1);
+    expect(db.state.campaigns[0].url_id).toBe(createdBrand?.id);
+    expect(db.state.campaigns[0].member_id).toBe(36);
+    expect(r.brand_id).toBe(createdBrand?.id);
+  });
+
+  it("returns no VNOC brand and creates nothing when truth lookup misses or is unreachable", async () => {
+    db.state.brands.push({
+      id: 10,
+      domain: "handyman.com",
+      member_id: 36,
+      vnoc_id: 10231,
+      referral_campaign_id: 77,
+    });
+    const missing = await createNetworkCampaign(
+      {
+        domain: "not-a-vnoc.test",
+        brand: "Nope",
+        offer: "x",
+      },
+      { vnocTruthLookup: async () => null },
+    );
+    expect(missing).toEqual({
+      ok: false,
+      found: false,
+      reason: "no VNOC brand",
+      domain: "not-a-vnoc.test",
+    });
+    expect(db.state.brands).toHaveLength(1);
+    expect(db.state.campaigns).toHaveLength(0);
+
+    const unreachable = await createNetworkCampaign({
+      domain: "mortgageiq.com",
+      brand: "MortgageIQ",
+      offer: "x",
+    });
+    expect(unreachable).toEqual({
+      ok: false,
+      found: false,
+      reason: "no VNOC brand",
+      domain: "mortgageiq.com",
+    });
+    expect(db.state.brands).toHaveLength(1);
+    expect(db.state.campaigns).toHaveLength(0);
+  });
+});
+
+describe("vnocDomainIdFromTruth / lookupVnocDomainIdFromApi", () => {
+  it("reads registry.domain_id from a truth payload", () => {
+    expect(
+      vnocDomainIdFromTruth({ registry: { found: true, domain_id: 20599 } }),
+    ).toBe(20599);
+    expect(vnocDomainIdFromTruth({ registry: { found: false, domain_id: 1 } })).toBeNull();
+    expect(vnocDomainIdFromTruth({ error: "Domain not found" })).toBeNull();
+  });
+
+  it("returns null when the API is unconfigured, 404, or throws", async () => {
+    delete process.env.VNOC_API_URL;
+    delete process.env.VNOC_EXTERNAL_API_KEY;
+    expect(await lookupVnocDomainIdFromApi("mortgagerefi.com")).toBeNull();
+
+    process.env.VNOC_API_URL = "https://api.vnoc.com";
+    process.env.VNOC_EXTERNAL_API_KEY = "secret";
+
+    const notFound = async () =>
+      ({
+        ok: false,
+        status: 404,
+        json: async () => ({ error: "Domain not found: mortgagerefi.com" }),
+      }) as Response;
+    expect(await lookupVnocDomainIdFromApi("mortgagerefi.com", notFound as typeof fetch)).toBeNull();
+
+    const boom = async () => {
+      throw new Error("network down");
+    };
+    expect(await lookupVnocDomainIdFromApi("mortgagerefi.com", boom as typeof fetch)).toBeNull();
+
+    const ok = async (url: string | URL, init?: RequestInit) => {
+      expect(String(url)).toBe(
+        "https://api.vnoc.com/api/v1/mcp/domains/truth?domain=mortgagerefi.com",
+      );
+      expect((init?.headers as Record<string, string>)["x-api-key"]).toBe("secret");
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ registry: { found: true, domain_id: 16537 } }),
+      } as Response;
+    };
+    expect(await lookupVnocDomainIdFromApi("mortgagerefi.com", ok as typeof fetch)).toBe(16537);
   });
 });

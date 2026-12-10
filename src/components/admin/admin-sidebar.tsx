@@ -27,6 +27,7 @@ const overviewNav = [
 const managementNav = [
   { title: "Members", href: "/admin/members" },
   { title: "Sign-ups", href: "/admin/signups" },
+  { title: "Traction", href: "/admin/traction" },
   { title: "Brands", href: "/admin/brands" },
   { title: "Domains", href: "/admin/domains" },
   { title: "Campaigns", href: "/admin/campaigns" },

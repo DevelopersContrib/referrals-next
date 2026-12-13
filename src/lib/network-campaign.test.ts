@@ -3,10 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const db = vi.hoisted(() => {
   type Brand = {
     id: number;
+    url: string;
     domain: string;
+    slug: string;
     member_id: number;
     vnoc_id: number | null;
+    in_vnoc: boolean;
     referral_campaign_id: number | null;
+    description: string | null;
   };
   type Campaign = {
     id: number;
@@ -25,6 +29,7 @@ const db = vi.hoisted(() => {
     rewards: [] as { campaign_id: number; token_symbol: string | null; token_amount: string | null }[],
     widgets: [] as { campaign_id: number }[],
     nextCampaignId: 1000,
+    nextBrandId: 100,
   };
 
   const tx = {
@@ -87,26 +92,55 @@ const db = vi.hoisted(() => {
     },
   };
 
+  /* eslint-disable @typescript-eslint/no-explicit-any */
   const prisma = {
     member_urls: {
-      findFirst: async ({
-        where,
-      }: {
-        where: {
-          NOT: { vnoc_id: null };
-          OR: { domain: string }[];
+      findFirst: async (args: any) => {
+        const where = args.where ?? {};
+        const hasVnocIdNotNull = where.NOT && "vnoc_id" in where.NOT && where.NOT.vnoc_id === null;
+        const hasOrDomains = Array.isArray(where.OR) && where.OR.length > 0;
+
+        // findVnocBrand: { NOT: { vnoc_id: null }, OR: [{ domain }...] }
+        if (hasVnocIdNotNull && hasOrDomains) {
+          const domains = where.OR.map((o: any) => o.domain);
+          return (
+            state.brands.find(
+              (b) => b.vnoc_id != null && domains.includes(b.domain),
+            ) ?? null
+          );
+        }
+
+        // findVnocOwnerMemberId: { NOT: { vnoc_id: null }, in_vnoc: true }
+        if (hasVnocIdNotNull && where.in_vnoc === true) {
+          return state.brands.find((b) => b.vnoc_id != null && b.in_vnoc) ?? null;
+        }
+
+        // OR-based domain lookup (findOrCreateVnocBrand race check)
+        if (hasOrDomains) {
+          const domains = where.OR.map((o: any) => o.domain);
+          return state.brands.find((b) => domains.includes(b.domain)) ?? null;
+        }
+        return null;
+      },
+      create: async ({ data }: { data: any }) => {
+        const row: Brand = {
+          id: state.nextBrandId++,
+          url: data.url ?? "",
+          domain: data.domain ?? "",
+          slug: data.slug ?? "",
+          member_id: data.member_id ?? 0,
+          vnoc_id: data.vnoc_id ?? null,
+          in_vnoc: data.in_vnoc ?? false,
+          referral_campaign_id: data.referral_campaign_id ?? null,
+          description: data.description ?? null,
         };
-      }) => {
-        const domains = where.OR.map((o) => o.domain);
-        return (
-          state.brands.find(
-            (b) => b.vnoc_id != null && domains.includes(b.domain),
-          ) ?? null
-        );
+        state.brands.push(row);
+        return row;
       },
     },
     $transaction: async <T>(fn: (client: typeof tx) => Promise<T>) => fn(tx),
   };
+  /* eslint-enable @typescript-eslint/no-explicit-any */
 
   return { state, prisma, tx };
 });
@@ -115,6 +149,10 @@ vi.mock("@/lib/prisma", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/prisma")>();
   return { ...actual, prisma: db.prisma };
 });
+
+vi.mock("@/lib/vnoc-external-api", () => ({
+  lookupVnocExternalApi: async () => ({ matched: false, vnocDomainId: null, name: null, description: null }),
+}));
 
 const { createNetworkCampaign, networkReferralLinkFormat, NETWORK_DEFAULT_TOKEN_AMOUNT } =
   await import("./network-campaign");
@@ -151,22 +189,26 @@ describe("createNetworkCampaign", () => {
     db.state.rewards = [];
     db.state.widgets = [];
     db.state.nextCampaignId = 1000;
+    db.state.nextBrandId = 100;
     process.env.NEXT_PUBLIC_APP_URL = "https://www.referrals.com";
   });
 
   it("returns 404-shaped result for a non-VNOC domain and creates nothing", async () => {
     db.state.brands.push({
       id: 1,
+      url: "https://example.com",
       domain: "example.com",
+      slug: "example-com",
       member_id: 9,
       vnoc_id: null,
+      in_vnoc: false,
       referral_campaign_id: null,
+      description: null,
     });
-    const r = await createNetworkCampaign({
-      domain: "example.com",
-      brand: "Example",
-      offer: "$99 audit",
-    });
+    const r = await createNetworkCampaign(
+      { domain: "example.com", brand: "Example", offer: "$99 audit" },
+      { externalLookup: async () => ({ matched: false, vnocDomainId: null, name: null, description: null }) },
+    );
     expect(r).toEqual({
       ok: false,
       found: false,
@@ -179,10 +221,14 @@ describe("createNetworkCampaign", () => {
   it("creates one campaign and sets the primary on first call", async () => {
     db.state.brands.push({
       id: 10,
+      url: "https://handyman.com",
       domain: "handyman.com",
+      slug: "handyman-com",
       member_id: 36,
       vnoc_id: 10231,
+      in_vnoc: true,
       referral_campaign_id: null,
+      description: null,
     });
     const r = await createNetworkCampaign({
       domain: "handyman.com",
@@ -201,7 +247,6 @@ describe("createNetworkCampaign", () => {
     expect(r.referral_link_format).toBe(
       networkReferralLinkFormat("handyman.com"),
     );
-    // Mirrors GET /api/v1/network/referrals primary flag
     const primary = db.state.campaigns.find(
       (c) => c.id === db.state.brands[0].referral_campaign_id,
     );
@@ -211,10 +256,14 @@ describe("createNetworkCampaign", () => {
   it("second call returns the same campaign with created:false", async () => {
     db.state.brands.push({
       id: 10,
+      url: "https://handyman.com",
       domain: "handyman.com",
+      slug: "handyman-com",
       member_id: 36,
       vnoc_id: 10231,
+      in_vnoc: true,
       referral_campaign_id: null,
+      description: null,
     });
     const first = await createNetworkCampaign({
       domain: "handyman.com",
@@ -237,13 +286,16 @@ describe("createNetworkCampaign", () => {
   it("two parallel calls collapse to one campaign", async () => {
     db.state.brands.push({
       id: 10,
+      url: "https://handyman.com",
       domain: "handyman.com",
+      slug: "handyman-com",
       member_id: 36,
       vnoc_id: 10231,
+      in_vnoc: true,
       referral_campaign_id: null,
+      description: null,
     });
 
-    // Simulate a race: first updateMany wins; second sees referral_campaign_id set.
     let updateCalls = 0;
     const originalUpdate = db.tx.member_urls.updateMany;
     db.tx.member_urls.updateMany = async (args) => {
@@ -251,12 +303,9 @@ describe("createNetworkCampaign", () => {
       if (updateCalls === 1) {
         return originalUpdate(args);
       }
-      // Loser: primary already set by winner
       return { count: 0 };
     };
 
-    // Pre-create a "winner" campaign id path by running two sequential creates
-    // with the mocked second updateMany failure — exercises orphan cleanup.
     const a = createNetworkCampaign({
       domain: "handyman.com",
       brand: "Handyman.com",
@@ -273,10 +322,129 @@ describe("createNetworkCampaign", () => {
     if (!ra.ok || !rb.ok) return;
     expect(ra.campaign_id).toBe(rb.campaign_id);
     expect([ra.created, rb.created].filter(Boolean).length).toBe(1);
-    // Winner kept; loser cleaned up → only one campaign row
     expect(db.state.campaigns).toHaveLength(1);
     expect(db.state.brands[0].referral_campaign_id).toBe(ra.campaign_id);
 
     db.tx.member_urls.updateMany = originalUpdate;
+  });
+});
+
+describe("createNetworkCampaign — VNOC auto-add", () => {
+  beforeEach(() => {
+    db.state.brands = [];
+    db.state.campaigns = [];
+    db.state.rewards = [];
+    db.state.widgets = [];
+    db.state.nextCampaignId = 1000;
+    db.state.nextBrandId = 100;
+    process.env.NEXT_PUBLIC_APP_URL = "https://www.referrals.com";
+  });
+
+  it("auto-creates a brand row + campaign when VNOC API confirms the domain", async () => {
+    // Seed an existing VNOC brand so findVnocOwnerMemberId can find the owner
+    db.state.brands.push({
+      id: 1,
+      url: "https://handyman.com",
+      domain: "handyman.com",
+      slug: "handyman-com",
+      member_id: 36,
+      vnoc_id: 10231,
+      in_vnoc: true,
+      referral_campaign_id: 500,
+      description: null,
+    });
+
+    const r = await createNetworkCampaign(
+      {
+        domain: "mortgagerefi.com",
+        brand: "MortgageRefi.com",
+        offer: "Refer friends and earn rewards.",
+      },
+      {
+        externalLookup: async () => ({
+          matched: true,
+          vnocDomainId: 16537,
+          name: "MortgageRefi.com",
+          description: "Mortgage refinancing",
+        }),
+      },
+    );
+
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.created).toBe(true);
+    expect(r.domain).toBe("mortgagerefi.com");
+
+    // The brand row was auto-created
+    const newBrand = db.state.brands.find((b) => b.domain === "mortgagerefi.com");
+    expect(newBrand).toBeDefined();
+    expect(newBrand!.vnoc_id).toBe(16537);
+    expect(newBrand!.in_vnoc).toBe(true);
+    expect(newBrand!.member_id).toBe(36);
+
+    // A campaign was created and linked
+    expect(db.state.campaigns).toHaveLength(1);
+    expect(newBrand!.referral_campaign_id).toBe(r.campaign_id);
+
+    // Refer link format is correct
+    expect(r.referral_link_format).toBe("https://www.referrals.com/go?ref=mortgagerefi.com&url=");
+  });
+
+  it("returns 'no VNOC brand' when VNOC API says domain is not in portfolio", async () => {
+    db.state.brands.push({
+      id: 1,
+      url: "https://handyman.com",
+      domain: "handyman.com",
+      slug: "handyman-com",
+      member_id: 36,
+      vnoc_id: 10231,
+      in_vnoc: true,
+      referral_campaign_id: 500,
+      description: null,
+    });
+
+    const r = await createNetworkCampaign(
+      {
+        domain: "notinvnoc.com",
+        brand: "NotInVnoc",
+        offer: "Some offer",
+      },
+      {
+        externalLookup: async () => ({
+          matched: false,
+          vnocDomainId: null,
+          name: null,
+          description: null,
+        }),
+      },
+    );
+
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason).toBe("no VNOC brand");
+    expect(db.state.brands).toHaveLength(1); // only the seed brand
+  });
+
+  it("returns 'no VNOC brand' when no VNOC owner exists in DB", async () => {
+    // No brands at all — findVnocOwnerMemberId returns null
+    const r = await createNetworkCampaign(
+      {
+        domain: "mortgageiq.com",
+        brand: "MortgageIQ.com",
+        offer: "Some offer",
+      },
+      {
+        externalLookup: async () => ({
+          matched: true,
+          vnocDomainId: 20599,
+          name: "MortgageIQ.com",
+          description: null,
+        }),
+      },
+    );
+
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason).toBe("no VNOC brand");
   });
 });

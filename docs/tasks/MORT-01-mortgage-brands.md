@@ -48,7 +48,8 @@ added to the VNOC portfolio after that import has no `member_urls` row, so it ge
 
 New module that calls `GET {VNOC_API_URL}/api/v1/mcp/domains/truth?domain=` with
 `x-api-key: {VNOC_EXTERNAL_API_KEY}` to verify a domain is in the VNOC portfolio. Returns
-the VNOC domain ID if found.
+the VNOC domain ID if found. When env vars are unset, returns not-matched silently — no error,
+same behavior as before the change.
 
 ### 2. Auto-add VNOC brands (`src/lib/network-campaign.ts`)
 
@@ -59,8 +60,11 @@ the VNOC domain ID if found.
 - If VNOC confirms the domain, auto-creates a `member_urls` row with `vnoc_id`, `in_vnoc=true`,
   and the same `member_id` as existing VNOC brands
 - Then proceeds to create the campaign as before
+- **Degradation:** When `VNOC_API_URL` / `VNOC_EXTERNAL_API_KEY` are unset, the lookup returns
+  not-matched and the system returns `{ ok: false, found: false, reason: "no VNOC brand" }` —
+  identical to the old behavior. No auto-creation happens.
 
-### 3. Refer link builder (`src/lib/refer-links.ts`)
+### 3. Refer link builder + outbound wiring (`src/lib/refer-links.ts`)
 
 Exported utilities for building proper refer links:
 
@@ -69,16 +73,66 @@ Exported utilities for building proper refer links:
 - `buildGoReferLink(domain)` — `/go/{domain}`
 - `isReferLink(url)` — validates a URL is a proper referrals.com refer link
 - `isVnocAffiliateTracker(url)` — detects `go.vnoc.com/r` links (which must NOT be used)
+- `outboundBrandHref(brand)` — returns a refer link for VNOC brands, bare URL for non-VNOC
 
-### 4. Idempotent brand-add script (`scripts/add-mortgage-brands.ts`)
+### 4. Outbound links wired through refer attribution
+
+All outbound `<a href={brand.url} target="_blank">` links now use `outboundBrandHref(brand)`:
+
+| Location | File | What changed |
+|---|---|---|
+| Public brand page | `src/app/p/[slug]/page.tsx` | Header link to brand website → refer link for VNOC brands |
+| Brand dashboard | `src/app/(dashboard)/brands/[brandId]/page.tsx` | URL link in header → refer link for VNOC brands |
+| Brands list (mobile) | `src/app/(dashboard)/brands/page.tsx` | Card website link → refer link for VNOC brands |
+| Brands list (desktop) | `src/app/(dashboard)/brands/page.tsx` | Table website cell → refer link for VNOC brands |
+| Main dashboard | `src/app/(dashboard)/dashboard/page.tsx` | Brand card website link → refer link for VNOC brands |
+
+Non-VNOC brands (the owner's own) continue to use bare URLs — `outboundBrandHref` returns
+the plain URL when `in_vnoc` is false and `vnoc_id` is null.
+
+### 5. Outbound links that legitimately stay bare (not changed)
+
+| Location | File | Reason |
+|---|---|---|
+| Admin brands table | `src/app/(admin)/admin/brands/page.tsx` | Display text, not a clickable link |
+| Brand verification API | `src/app/api/brands/[brandId]/verify/route.ts` | Internal domain-check fetch |
+| Brand export CSV | `src/app/api/brands/export/route.ts` | Data export, not outbound click |
+| Brand all API | `src/app/api/brands/all/route.ts` | Admin API data, not visitor link |
+| RSS cron job | `src/app/api/cron/update-feeds/route.ts` | Server-side feed fetch |
+| Campaign editor labels | `brands/[brandId]/campaigns/new/page.tsx` | Display text in `<span>` |
+| Campaign list heading | `brands/[brandId]/campaigns/page.tsx` | Display text |
+| Topbar notification | `src/app/topbar/[code]/page.tsx` | Label text, not clickable |
+| AI campaign picker | `brands/[brandId]/campaigns/ai/page.tsx` | Passed to analysis, not outbound |
+| Network referrals API | `src/app/api/v1/network/referrals/route.ts` | JSON data response, not rendered link |
+| Analysis orchestrator | `src/lib/analysis/orchestrator.ts` | Internal processing |
+
+### 6. Idempotent brand-add script (`scripts/add-mortgage-brands.ts`)
 
 Dry-run by default script that upserts all 28 mortgage-network brand rows into `member_urls`.
 Data file: `scripts/data/mortgage-network-brands.json`.
 
-### 5. Tests
+### 7. Tests
 
-- `src/lib/refer-links.test.ts` — 15 tests for refer link building and validation
+- `src/lib/refer-links.test.ts` — 22 tests: refer link building, validation, `outboundBrandHref`
 - `src/lib/network-campaign.test.ts` — 9 existing + 3 new tests for VNOC auto-add path
+
+---
+
+## Environment variables
+
+| Env var | Status | Used by |
+|---|---|---|
+| `VNOC_API_URL` | **NEW** — not in repo or `.env.local.example` before this PR | `vnoc-external-api.ts`, `add-mortgage-brands.ts` |
+| `VNOC_EXTERNAL_API_KEY` | **NEW** — not in repo or `.env.local.example` before this PR | `vnoc-external-api.ts`, `add-mortgage-brands.ts` |
+| `VNOC_DATABASE_URL` | Already present — MySQL connection to VNOC DB | `vnoc-db.ts`, engagement module |
+| `VNOC_ATTRIBUTION_URL` | Already present — VNOC attribution postback | `vnoc-attribution.ts` |
+| `VNOC_DOMAIN_ID` | Already present — Referrals.com domain ID (971) | `vnoc-attribution.ts`, engagement |
+| `NETWORK_WRITE_KEY` | Already present — write auth for network API | `network-auth.ts` |
+| `NETWORK_READ_KEY` | Already present — read auth for network API | `network-auth.ts` |
+
+The two new env vars (`VNOC_API_URL`, `VNOC_EXTERNAL_API_KEY`) have been added to
+`.env.local.example`. They are distinct from existing VNOC env vars — there are no existing
+equivalents to reuse. The names match the plan doc from 2026-12-10.
 
 ---
 
@@ -130,13 +184,14 @@ first campaign creation if the VNOC API confirms it later.
 Add these env vars to the Referrals.com Vercel project (Production environment).
 Do NOT put the actual values here — Maida knows the values:
 
-| Env var | Description |
-|---|---|
-| `VNOC_API_URL` | VNOC API base URL (e.g. `https://api.vnoc.com`) |
-| `VNOC_EXTERNAL_API_KEY` | The API key for VNOC's MCP domains/truth endpoint |
+| Env var | Description | Status |
+|---|---|---|
+| `VNOC_API_URL` | VNOC API base URL (e.g. `https://api.vnoc.com`) | NEW — add to Vercel |
+| `VNOC_EXTERNAL_API_KEY` | The API key for VNOC's MCP domains/truth endpoint | NEW — add to Vercel |
 
 These are needed by the auto-add feature so that `POST /api/v1/network/campaigns` can
-automatically create brand rows for new VNOC domains.
+automatically create brand rows for new VNOC domains. Without them, auto-add is disabled
+and the system returns "no VNOC brand" as before — the brand-add script below is the fallback.
 
 ### 2. Run the brand-add script
 
@@ -179,3 +234,29 @@ For at least one live mortgage host (e.g. mortgagerefi.com):
 - [ ] **Widget loads:** `https://www.referrals.com/widget/{campaign_id}/embed` renders the widget
 - [ ] **Refer link is NOT a go.vnoc.com/r link:** The referral_link_format uses `referrals.com/go?ref=`, not `go.vnoc.com/r`
 - [ ] **Brand page resolves:** `https://www.referrals.com/p/mortgagerefi-com` shows the brand page (after campaign is public)
+
+### mortgagerefi.com post-data-step smoke test
+
+After Maida runs the script and creates the campaign:
+
+1. **Brand page URL:** `https://www.referrals.com/p/mortgagerefi-com`
+   - Should show "MortgageRefi.com Referral Program" with logo, description, and active campaigns
+   - The header link to `mortgagerefi.com` should be a refer link (`/go?ref=mortgagerefi.com&url=...`)
+   - Open browser DevTools → Network tab → click the brand name link → verify the href
+     starts with `https://www.referrals.com/go?ref=mortgagerefi.com`
+
+2. **Widget embed:** `https://www.referrals.com/widget/{campaign_id}/embed`
+   - Should render the referral widget with "Join" button
+   - Submitting an email should create a campaign_participants row
+
+3. **Refer link click attribution:**
+   - Visit `https://www.referrals.com/go?ref=mortgagerefi.com`
+   - Should 302 → `/signup` with `?rref={participant_id}`
+   - Check cookies: `rref` cookie should be set (30-day, value = participant ID)
+   - Sign up a test account → verify `campaign_participants.invited_by` is set to
+     the mortgagerefi.com referrer participant
+
+4. **Network link builder:**
+   - Sign in → `/refer` → "Refer another site" section
+   - Enter `mortgagerefi.com` as the destination → "Get my link"
+   - Should return a `/t/{code}` tracking link (not go.vnoc.com/r)

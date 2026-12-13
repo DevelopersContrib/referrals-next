@@ -32,7 +32,6 @@ export async function lookupVnocExternalApi(domain: string): Promise<VnocExterna
   const apiKey = process.env.VNOC_EXTERNAL_API_KEY;
 
   if (!baseUrl || !apiKey) {
-    console.warn("[vnoc-external-api] VNOC_API_URL or VNOC_EXTERNAL_API_KEY not set — skipping lookup");
     return EMPTY;
   }
 

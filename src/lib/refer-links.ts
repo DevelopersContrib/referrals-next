@@ -12,6 +12,8 @@
 
 import { normalizeDomain } from "@/lib/domain-brand";
 
+export { normalizeDomain };
+
 function appOrigin(): string {
   return (
     process.env.NEXT_PUBLIC_APP_URL ||
@@ -87,4 +89,29 @@ export function isVnocAffiliateTracker(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Build the outbound href for a brand's website on public pages.
+ *
+ * VNOC / network brands (in_vnoc or vnoc_id set) route through the refer link
+ * so clicks are attributed. Non-network brands keep the bare URL because the
+ * owner registered the brand themselves — refer attribution is irrelevant.
+ */
+export function outboundBrandHref(brand: {
+  url?: string | null;
+  domain?: string | null;
+  in_vnoc?: boolean | null;
+  vnoc_id?: number | null;
+}): string | null {
+  const raw = (brand.url || brand.domain || "").trim();
+  if (!raw) return null;
+
+  const dest = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+  const isNetwork = Boolean(brand.in_vnoc) || brand.vnoc_id != null;
+  if (!isNetwork) return dest;
+
+  const domain = normalizeDomain(raw);
+  if (!domain) return dest;
+  return buildReferLink(domain, dest);
 }

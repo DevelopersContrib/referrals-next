@@ -5,6 +5,7 @@ import {
   buildGoReferLink,
   isReferLink,
   isVnocAffiliateTracker,
+  outboundBrandHref,
 } from "./refer-links";
 
 describe("buildReferLink", () => {
@@ -104,5 +105,71 @@ describe("isVnocAffiliateTracker", () => {
 
   it("handles invalid URLs gracefully", () => {
     expect(isVnocAffiliateTracker("not-a-url")).toBe(false);
+  });
+});
+
+describe("outboundBrandHref", () => {
+  beforeEach(() => {
+    process.env.NEXT_PUBLIC_APP_URL = "https://www.referrals.com";
+  });
+
+  it("returns a refer link for VNOC brands (in_vnoc)", () => {
+    const href = outboundBrandHref({
+      url: "https://mortgagerefi.com",
+      domain: "mortgagerefi.com",
+      in_vnoc: true,
+      vnoc_id: 16537,
+    });
+    expect(href).not.toBeNull();
+    expect(isReferLink(href!)).toBe(true);
+    expect(href).toContain("/go?ref=mortgagerefi.com");
+    expect(href).toContain("url=");
+  });
+
+  it("returns a refer link for brands with vnoc_id only", () => {
+    const href = outboundBrandHref({
+      url: "https://mortgageiq.com",
+      domain: "mortgageiq.com",
+      in_vnoc: false,
+      vnoc_id: 20599,
+    });
+    expect(href).not.toBeNull();
+    expect(isReferLink(href!)).toBe(true);
+  });
+
+  it("returns bare URL for non-VNOC brands", () => {
+    const href = outboundBrandHref({
+      url: "https://mybusiness.com",
+      domain: "mybusiness.com",
+      in_vnoc: false,
+      vnoc_id: null,
+    });
+    expect(href).toBe("https://mybusiness.com");
+    expect(isReferLink(href!)).toBe(false);
+  });
+
+  it("returns null when brand has no URL or domain", () => {
+    expect(outboundBrandHref({ url: null, domain: null })).toBeNull();
+    expect(outboundBrandHref({ url: "", domain: "" })).toBeNull();
+  });
+
+  it("prepends https:// when missing from bare domain", () => {
+    const href = outboundBrandHref({
+      url: "mybusiness.com",
+      domain: "mybusiness.com",
+      in_vnoc: false,
+      vnoc_id: null,
+    });
+    expect(href).toBe("https://mybusiness.com");
+  });
+
+  it("never produces a go.vnoc.com/r link", () => {
+    const href = outboundBrandHref({
+      url: "https://mortgagerefi.com",
+      domain: "mortgagerefi.com",
+      in_vnoc: true,
+      vnoc_id: 16537,
+    });
+    expect(isVnocAffiliateTracker(href!)).toBe(false);
   });
 });

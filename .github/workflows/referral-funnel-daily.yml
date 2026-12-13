@@ -91,34 +91,36 @@ jobs:
           echo "## Read-only production smoke" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           if [ -f smoke-output.txt ]; then
-            # Parse JSON from stdout (non-stderr lines)
-            REPORT=$(grep -v "^  " smoke-output.txt | grep -v "^$" | grep -v "^──" | grep -v "^Referral" | head -1 || echo "{}")
-            echo '```json' >> "$GITHUB_STEP_SUMMARY"
-            # Extract just the stages summary from JSON output
             python3 -c "
           import json, sys
           try:
               data = json.load(open('smoke-output.txt'))
-              print(json.dumps(data.get('summary', {}), indent=2))
-          except:
-              pass
-          " >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo '(see logs)' >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "| Stage | Result | Detail |" >> "$GITHUB_STEP_SUMMARY"
-            echo "|-------|--------|--------|" >> "$GITHUB_STEP_SUMMARY"
-            python3 -c "
-          import json, sys
-          try:
-              data = json.load(open('smoke-output.txt'))
-              for s in data.get('stages', []):
-                  icon = '✅' if s['pass'] else '❌'
-                  detail = s['detail'][:80]
-                  print(f\"| {s['stage']} | {icon} | {detail} |\")
-              b4 = data.get('b4', {})
+              s = data.get('summary', {})
+              passed = s.get('passed', '?')
+              warned = s.get('warned', 0)
+              failed = s.get('failed', '?')
+              total = s.get('total', '?')
+              print(f'**{passed}/{total}** passed, **{warned}** warned (inconclusive), **{failed}** failed')
               print()
+              print('| Stage | Result | Detail |')
+              print('|-------|--------|--------|')
+              for st in data.get('stages', []):
+                  status = st.get('status', 'fail')
+                  if status == 'pass':
+                      icon = '✅ PASS'
+                  elif status == 'warn':
+                      icon = '⚠️ WARN'
+                  else:
+                      icon = '❌ FAIL'
+                  detail = st['detail'][:100]
+                  print(f\"| {st['stage']} | {icon} | {detail} |\")
+              print()
+              b4 = data.get('b4', {})
               print(f\"**B4 status:** {b4.get('verdict', 'unknown')}\")
+              if warned > 0:
+                  print()
+                  print(f'> **⚠️ {warned} stage(s) returned WARN (Cloudflare bot challenge).** These stages could not be verified from this runner. To fix: add a Cloudflare WAF skip rule for the smoke script User-Agent. See docs/tasks/REF-FUNNEL-daily-click-to-payout.md.')
           except Exception as e:
-              print(f'(parse error: {e})')
+              print(f'(parse error: {e} — see logs)')
           " >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo '(see logs for details)' >> "$GITHUB_STEP_SUMMARY"
           fi

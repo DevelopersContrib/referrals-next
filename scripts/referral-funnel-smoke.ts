@@ -22,7 +22,7 @@
  *   DATABASE_URL="mysql://..." npx tsx scripts/referral-funnel-smoke.ts
  *
  * Exit codes:
- *   0 — all stages passed
+ *   0 — all stages passed or warned (no hard failures)
  *   1 — one or more stages failed
  */
 
@@ -30,10 +30,12 @@ import "dotenv/config";
 
 const DEFAULT_BASE_URL = "https://www.referrals.com";
 
+type StageStatus = "pass" | "fail" | "warn";
+
 type StageResult = {
   stage: string;
   description: string;
-  pass: boolean;
+  status: StageStatus;
   detail: string;
   durationMs: number;
 };
@@ -75,22 +77,21 @@ function isCloudflareChallenged(response: Response): boolean {
   );
 }
 
-function cfDetail(response: Response, fallback: string): string {
-  if (isCloudflareChallenged(response)) {
-    return `${response.status} Cloudflare challenge — site is up but bot-challenged (not a code issue)`;
-  }
-  return fallback;
-}
+const CF_WARN_DETAIL =
+  "INCONCLUSIVE — 403 Cloudflare bot challenge; stage not verified (see docs for WAF skip rule)";
+
+const STATUS_ICON: Record<StageStatus, string> = {
+  pass: "✓",
+  fail: "✗",
+  warn: "⚠",
+};
 
 function record(result: StageResult) {
   results.push(result);
-  const icon = result.pass ? "✓" : "✗";
-  const line = `  ${icon} ${result.stage}: ${result.description} — ${result.detail} (${result.durationMs}ms)`;
-  if (result.pass) {
-    console.error(line);
-  } else {
-    console.error(line);
-  }
+  const icon = STATUS_ICON[result.status];
+  console.error(
+    `  ${icon} ${result.stage}: ${result.description} — ${result.detail} (${result.durationMs}ms)`,
+  );
 }
 
 // ── Stage 1: Refer link redirect ───────────────────────────────────
@@ -106,25 +107,26 @@ async function checkReferLink(baseUrl: string) {
     const location = response.headers.get("location") ?? "";
     const isRedirect = status >= 300 && status < 400;
     const cf = isCloudflareChallenged(response);
+    if (cf) {
+      record({ stage, description, status: "warn", detail: CF_WARN_DETAIL, durationMs });
+      return;
+    }
     const hasAttribution =
       location.includes("rref=") ||
       location.includes("utm_source=referral") ||
       (response.headers.get("set-cookie") ?? "").includes("rref=");
-    const pass = isRedirect || cf;
     record({
       stage,
       description,
-      pass,
-      detail: cf
-        ? cfDetail(response, "")
-        : `${status} → ${location.slice(0, 120)}${hasAttribution ? " (attributed)" : " (unattributed, expected for unknown domain)"}`,
+      status: isRedirect ? "pass" : "fail",
+      detail: `${status} → ${location.slice(0, 120)}${hasAttribution ? " (attributed)" : " (unattributed, expected for unknown domain)"}`,
       durationMs,
     });
   } catch (error) {
     record({
       stage,
       description,
-      pass: false,
+      status: "fail",
       detail: `Fetch failed: ${error instanceof Error ? error.message : String(error)}`,
       durationMs: 0,
     });
@@ -143,21 +145,22 @@ async function checkLegacyReferLink(baseUrl: string) {
     const status = response.status;
     const location = response.headers.get("location") ?? "";
     const cf = isCloudflareChallenged(response);
-    const pass = (status >= 300 && status < 400) || cf;
+    if (cf) {
+      record({ stage, description, status: "warn", detail: CF_WARN_DETAIL, durationMs });
+      return;
+    }
     record({
       stage,
       description,
-      pass,
-      detail: cf
-        ? cfDetail(response, "")
-        : `${status} → ${location.slice(0, 120)}`,
+      status: status >= 300 && status < 400 ? "pass" : "fail",
+      detail: `${status} → ${location.slice(0, 120)}`,
       durationMs,
     });
   } catch (error) {
     record({
       stage,
       description,
-      pass: false,
+      status: "fail",
       detail: `Fetch failed: ${error instanceof Error ? error.message : String(error)}`,
       durationMs: 0,
     });
@@ -173,22 +176,23 @@ async function checkBrandPage(baseUrl: string) {
       redirect: "follow",
     });
     const cf = isCloudflareChallenged(response);
-    const pass = response.status === 200 || cf;
+    if (cf) {
+      record({ stage, description, status: "warn", detail: CF_WARN_DETAIL, durationMs });
+      return;
+    }
     const contentType = response.headers.get("content-type") ?? "";
     record({
       stage,
       description,
-      pass,
-      detail: cf
-        ? cfDetail(response, "")
-        : `${response.status} ${contentType.split(";")[0]}`,
+      status: response.status === 200 ? "pass" : "fail",
+      detail: `${response.status} ${contentType.split(";")[0]}`,
       durationMs,
     });
   } catch (error) {
     record({
       stage,
       description,
-      pass: false,
+      status: "fail",
       detail: `Fetch failed: ${error instanceof Error ? error.message : String(error)}`,
       durationMs: 0,
     });
@@ -205,15 +209,18 @@ async function checkBillingPage(baseUrl: string) {
     });
     const status = response.status;
     const cf = isCloudflareChallenged(response);
-    const pass = status === 200 || (status >= 300 && status < 400) || cf;
+    if (cf) {
+      record({ stage, description, status: "warn", detail: CF_WARN_DETAIL, durationMs });
+      return;
+    }
     const location = response.headers.get("location") ?? "";
+    const pass = status === 200 || (status >= 300 && status < 400);
     record({
       stage,
       description,
-      pass,
-      detail: cf
-        ? cfDetail(response, "")
-        : status >= 300
+      status: pass ? "pass" : "fail",
+      detail:
+        status >= 300
           ? `${status} → ${location.slice(0, 100)} (auth redirect, expected for anonymous)`
           : `${status}`,
       durationMs,
@@ -222,7 +229,7 @@ async function checkBillingPage(baseUrl: string) {
     record({
       stage,
       description,
-      pass: false,
+      status: "fail",
       detail: `Fetch failed: ${error instanceof Error ? error.message : String(error)}`,
       durationMs: 0,
     });
@@ -232,31 +239,33 @@ async function checkBillingPage(baseUrl: string) {
 // ── Stage 5: Checkout-config endpoint ──────────────────────────────
 async function checkCheckoutConfigEndpoint(baseUrl: string) {
   const stage = "S5-checkout-config";
-  const description = "/api/billing/checkout-config responds (401 without auth = healthy)";
+  const description = "/api/billing/checkout-config responds (401 without auth = API deployed)";
   try {
     const { response, durationMs } = await timedFetch(
       `${baseUrl}/api/billing/checkout-config?planId=2`,
     );
     const status = response.status;
     const cf = isCloudflareChallenged(response);
-    // 401 (no session) is the correct healthy response for an anonymous probe.
-    // 400 (planId missing) or 503 (PayPal not configured) would be problems.
-    const pass = status === 401 || status === 400 || cf;
-    let detail = cf ? cfDetail(response, "") : `${status}`;
-    if (!cf) {
-      try {
-        const body = (await response.json()) as { error?: string; code?: string };
-        detail = `${status} — ${body.error ?? body.code ?? "ok"}`;
-      } catch {
-        /* non-JSON is fine */
-      }
+    if (cf) {
+      record({ stage, description, status: "warn", detail: CF_WARN_DETAIL, durationMs });
+      return;
     }
-    record({ stage, description, pass, detail, durationMs });
+    // 401 (no session) confirms the API route is deployed and responding.
+    // 400 (planId missing) or 503 (PayPal not configured) would be problems.
+    const pass = status === 401 || status === 400;
+    let detail = `${status}`;
+    try {
+      const body = (await response.json()) as { error?: string; code?: string };
+      detail = `${status} — ${body.error ?? body.code ?? "ok"}`;
+    } catch {
+      /* non-JSON is fine */
+    }
+    record({ stage, description, status: pass ? "pass" : "fail", detail, durationMs });
   } catch (error) {
     record({
       stage,
       description,
-      pass: false,
+      status: "fail",
       detail: `Fetch failed: ${error instanceof Error ? error.message : String(error)}`,
       durationMs: 0,
     });
@@ -268,7 +277,6 @@ async function checkPricingPage(baseUrl: string) {
   const stage = "S6-pricing-page";
   const description = "Pricing page renders (200)";
   try {
-    // Try the top-level /pricing first; fall back to /network/referrals.com/pricing
     let url = `${baseUrl}/pricing`;
     let { response, durationMs } = await timedFetch(url, {
       redirect: "follow",
@@ -280,19 +288,22 @@ async function checkPricingPage(baseUrl: string) {
       }));
     }
     const cf = isCloudflareChallenged(response);
-    const pass = response.status === 200 || cf;
+    if (cf) {
+      record({ stage, description, status: "warn", detail: CF_WARN_DETAIL, durationMs });
+      return;
+    }
     record({
       stage,
       description,
-      pass,
-      detail: cf ? cfDetail(response, "") : `${response.status} at ${url}`,
+      status: response.status === 200 ? "pass" : "fail",
+      detail: `${response.status} at ${url}`,
       durationMs,
     });
   } catch (error) {
     record({
       stage,
       description,
-      pass: false,
+      status: "fail",
       detail: `Fetch failed: ${error instanceof Error ? error.message : String(error)}`,
       durationMs: 0,
     });
@@ -309,9 +320,13 @@ async function checkPlansApi(baseUrl: string) {
     );
     const status = response.status;
     const cf = isCloudflareChallenged(response);
-    const pass = status === 200 || status === 401 || cf;
-    let detail = cf ? cfDetail(response, "") : `${status}`;
-    if (!cf && status === 200) {
+    if (cf) {
+      record({ stage, description, status: "warn", detail: CF_WARN_DETAIL, durationMs });
+      return;
+    }
+    const pass = status === 200 || status === 401;
+    let detail = `${status}`;
+    if (status === 200) {
       try {
         const body = await response.json();
         const count = Array.isArray(body) ? body.length : "non-array";
@@ -320,12 +335,12 @@ async function checkPlansApi(baseUrl: string) {
         detail = `${status} — non-JSON`;
       }
     }
-    record({ stage, description, pass, detail, durationMs });
+    record({ stage, description, status: pass ? "pass" : "fail", detail, durationMs });
   } catch (error) {
     record({
       stage,
       description,
-      pass: false,
+      status: "fail",
       detail: `Fetch failed: ${error instanceof Error ? error.message : String(error)}`,
       durationMs: 0,
     });
@@ -340,7 +355,7 @@ async function checkDbCounts() {
     record({
       stage,
       description,
-      pass: true,
+      status: "pass",
       detail: "Skipped: no DATABASE_URL",
       durationMs: 0,
     });
@@ -376,7 +391,7 @@ async function checkDbCounts() {
     record({
       stage,
       description,
-      pass: true,
+      status: "pass",
       detail: [
         `attempts=${checkoutAttempts}`,
         `events=${checkoutEvents}`,
@@ -390,7 +405,7 @@ async function checkDbCounts() {
     record({
       stage,
       description,
-      pass: false,
+      status: "fail",
       detail: `DB query failed: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`,
       durationMs: 0,
     });
@@ -412,22 +427,38 @@ async function main() {
   await checkPlansApi(baseUrl);
   await checkDbCounts();
 
-  const passed = results.filter((r) => r.pass).length;
-  const failed = results.filter((r) => !r.pass).length;
+  const passed = results.filter((r) => r.status === "pass").length;
+  const warned = results.filter((r) => r.status === "warn").length;
+  const failed = results.filter((r) => r.status === "fail").length;
   const total = results.length;
 
   console.error(`\n── Summary ──`);
-  console.error(`  ${passed}/${total} passed, ${failed} failed\n`);
+  console.error(
+    `  ${passed}/${total} passed, ${warned} warned (inconclusive), ${failed} failed\n`,
+  );
 
-  // B4 health verdict
+  if (warned > 0) {
+    console.error(
+      `  ⚠ ${warned} stage(s) got Cloudflare bot-challenged and could not be verified.`,
+    );
+    console.error(
+      `    Fix: add a Cloudflare WAF skip rule for the smoke User-Agent header.`,
+    );
+    console.error(
+      `    See docs/tasks/REF-FUNNEL-daily-click-to-payout.md § Cloudflare.\n`,
+    );
+  }
+
+  // B4 verdict — a 401 on checkout-config confirms the API route is deployed
+  // and responding, but does NOT confirm end-to-end checkout works.
   const s5 = results.find((r) => r.stage === "S5-checkout-config");
-  const checkoutHealthy = s5?.pass ?? false;
-  const cfBlocked = results.every((r) => r.detail.includes("Cloudflare challenge"));
-  const b4Verdict = cfBlocked
-    ? "B4 site is reachable but Cloudflare-challenged (bot protection); code-level checkout appears deployed — manual browser check needed for full B4 verification"
-    : checkoutHealthy
-      ? "B4 checkout-config endpoint healthy (returns 401 for anonymous = API is live)"
-      : "B4 checkout-config endpoint may be unhealthy — investigate";
+  const apiDeployed = s5?.status === "pass";
+  const apiInconclusive = s5?.status === "warn";
+  const b4Verdict = apiInconclusive
+    ? "B4 INCONCLUSIVE — checkout-config blocked by Cloudflare challenge; cannot verify API is responding"
+    : apiDeployed
+      ? "B4 API deployed and responding (401 for anonymous). End-to-end NOT confirmed — requires manual $9 test purchase per docs/b4-prod-checkout-checklist.md"
+      : "B4 checkout-config endpoint may be down — investigate";
   console.error(`  B4 status: ${b4Verdict}\n`);
 
   // JSON output for CI
@@ -435,8 +466,12 @@ async function main() {
     baseUrl,
     timestamp: new Date().toISOString(),
     stages: results,
-    summary: { total, passed, failed },
-    b4: { healthy: checkoutHealthy, verdict: b4Verdict },
+    summary: { total, passed, warned, failed },
+    b4: {
+      apiDeployed,
+      endToEndConfirmed: false,
+      verdict: b4Verdict,
+    },
   };
   console.log(JSON.stringify(report, null, 2));
 

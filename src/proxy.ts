@@ -137,6 +137,7 @@ export async function proxy(request: NextRequest) {
     "/api/domain-refer",
     "/api/brand",
     "/api/click",
+    "/api/x402",
     // Brand-analysis routes self-enforce auth (session / owner / internal secret).
     // The internal fan-out + cron sweeper reach /run without a session cookie.
     "/api/brands/analyze",

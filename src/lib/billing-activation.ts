@@ -469,15 +469,12 @@ export async function extendPaidSubscriptionPeriod(
   });
 }
 
-type PaypalSubscriptionSnapshot = {
-  status?: string;
-  billing_info?: {
-    last_payment?: {
-      amount?: { value?: string; currency_code?: string };
-      time?: string;
-    };
-  };
-};
+/** Sentinel prefix on agreement_cancel for subscriptions PayPal no longer knows. */
+export const NOT_FOUND_CANCEL_PREFIX = "notfound:";
+
+export function isNotFoundCancel(value: string | null | undefined): boolean {
+  return typeof value === "string" && value.startsWith(NOT_FOUND_CANCEL_PREFIX);
+}
 
 /**
  * Align DB with PayPal when webhooks were dropped: mark activate/cancel,
@@ -488,7 +485,24 @@ export async function syncPaypalAgreement(agreementId: string): Promise<{
   extended: boolean;
   markedCancelled: boolean;
 }> {
-  const subscription = (await getSubscription(agreementId)) as PaypalSubscriptionSnapshot;
+  const subscription = await getSubscription(agreementId);
+
+  if (subscription._notFound) {
+    console.warn(
+      `[billing] PayPal subscription ${agreementId} returned 404 — marking as cancelled`,
+    );
+    const stamp = `${NOT_FOUND_CANCEL_PREFIX}${new Date().toISOString()}`;
+    await prisma.member_plan.updateMany({
+      where: { paypal_agreement_id: agreementId, agreement_cancel: null },
+      data: { agreement_cancel: stamp },
+    });
+    await prisma.url_plan.updateMany({
+      where: { paypal_agreement_id: agreementId, agreement_cancel: null },
+      data: { agreement_cancel: stamp },
+    });
+    return { status: "NOT_FOUND", extended: false, markedCancelled: true };
+  }
+
   const status = String(subscription.status ?? "").toUpperCase();
   if (!status) {
     return { status: null, extended: false, markedCancelled: false };

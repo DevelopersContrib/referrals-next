@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { activateSubscription, getSubscription } from "@/lib/paypal";
+import { isNotFoundCancel } from "@/lib/billing-activation";
 
 export async function POST() {
   const session = await auth();
@@ -21,6 +22,13 @@ export async function POST() {
 
   if (!cancelledPlan?.paypal_agreement_id) {
     return NextResponse.json({ error: "No cancelled subscription found" }, { status: 404 });
+  }
+
+  if (isNotFoundCancel(cancelledPlan.agreement_cancel)) {
+    return NextResponse.json(
+      { error: "This subscription no longer exists on PayPal and cannot be reactivated." },
+      { status: 410 },
+    );
   }
 
   const paypal = await activateSubscription(cancelledPlan.paypal_agreement_id);

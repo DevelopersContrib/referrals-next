@@ -171,7 +171,7 @@ export default async function BrandsPage() {
                                 {brand.domain}
                               </Link>
                               <a
-                                href={outboundBrandHref(brand) ?? brand.url}
+                                href={outboundBrandHref(brand)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="pointer-events-auto mt-0.5 flex min-w-0 items-center gap-1 text-xs text-[#36a3f7] hover:underline"
@@ -301,7 +301,7 @@ export default async function BrandsPage() {
                         </TableCell>
                         <TableCell className="relative z-[2]">
                           <a
-                            href={outboundBrandHref(brand) ?? brand.url}
+                            href={outboundBrandHref(brand)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex min-w-0 max-w-[220px] items-center gap-1 text-sm text-[#36a3f7] hover:underline"

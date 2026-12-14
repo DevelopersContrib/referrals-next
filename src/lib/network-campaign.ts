@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { slugifyDomain } from "@/lib/brand-slug";
 import { normalizeDomain } from "@/lib/domain-brand";
 import {
   lookupVnocExternalApi,
@@ -141,7 +142,7 @@ export async function findOrCreateVnocBrand(
   const raceCheck = await findVnocBrand(domain);
   if (raceCheck) return raceCheck;
 
-  const slug = domain.replace(/\./g, "-");
+  const slug = slugifyDomain(domain);
   const row = await prisma.member_urls.create({
     data: {
       url: `https://${domain}`,

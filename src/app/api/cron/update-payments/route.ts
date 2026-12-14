@@ -9,16 +9,14 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const [memberPlans, urlPlans] = await Promise.all([
-      prisma.member_plan.findMany({
-        where: { paypal_agreement_id: { not: null }, agreement_cancel: null },
-        select: { paypal_agreement_id: true },
-      }),
-      prisma.url_plan.findMany({
-        where: { paypal_agreement_id: { not: null }, agreement_cancel: null },
-        select: { paypal_agreement_id: true },
-      }),
-    ]);
+    const memberPlans = await prisma.member_plan.findMany({
+      where: { paypal_agreement_id: { not: null }, agreement_cancel: null },
+      select: { paypal_agreement_id: true },
+    });
+    const urlPlans = await prisma.url_plan.findMany({
+      where: { paypal_agreement_id: { not: null }, agreement_cancel: null },
+      select: { paypal_agreement_id: true },
+    });
 
     const agreementIds = [
       ...new Set(
@@ -31,6 +29,7 @@ export async function GET(req: NextRequest) {
     let updated = 0;
     let failed = 0;
     let extended = 0;
+    let markedNotFound = 0;
 
     for (const agreementId of agreementIds) {
       try {
@@ -39,6 +38,7 @@ export async function GET(req: NextRequest) {
           failed++;
           continue;
         }
+        if (result.status === "NOT_FOUND") markedNotFound++;
         if (result.extended) extended++;
         updated++;
       } catch (err) {
@@ -53,6 +53,7 @@ export async function GET(req: NextRequest) {
       updated,
       failed,
       extended,
+      marked_not_found: markedNotFound,
     });
   } catch (error) {
     console.error("Update payments cron error:", error);

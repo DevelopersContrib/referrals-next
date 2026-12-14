@@ -11,41 +11,17 @@
  *   pnpm tsx scripts/add-mortgage-brands.ts            # dry-run
  *   pnpm tsx scripts/add-mortgage-brands.ts --apply     # write to DB
  */
-import { PrismaClient } from "@prisma/client";
+import { findVnocOwnerMemberId } from "../src/lib/network-campaign";
+import { prisma } from "../src/lib/prisma";
+import { lookupVnocExternalApi } from "../src/lib/vnoc-external-api";
 import brands from "./data/mortgage-network-brands.json";
 
 const dryRun = !process.argv.includes("--apply");
-const prisma = new PrismaClient();
 
 interface BrandEntry {
   domain: string;
   brand: string;
   offer: string;
-}
-
-async function findVnocOwnerMemberId(): Promise<number | null> {
-  const row = await prisma.member_urls.findFirst({
-    where: { NOT: { vnoc_id: null }, in_vnoc: true },
-    orderBy: { date_added: "asc" },
-    select: { member_id: true },
-  });
-  return row?.member_id ?? null;
-}
-
-async function lookupVnocDomainId(domain: string): Promise<number | null> {
-  const baseUrl = process.env.VNOC_API_URL;
-  const apiKey = process.env.VNOC_EXTERNAL_API_KEY;
-  if (!baseUrl || !apiKey) return null;
-
-  try {
-    const url = `${baseUrl.replace(/\/+$/, "")}/api/v1/mcp/domains/truth?domain=${encodeURIComponent(domain)}`;
-    const res = await fetch(url, { headers: { "x-api-key": apiKey } });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { domain_id?: number; DomainId?: number };
-    return data.domain_id ?? data.DomainId ?? null;
-  } catch {
-    return null;
-  }
 }
 
 async function main() {
@@ -76,7 +52,7 @@ async function main() {
       continue;
     }
 
-    const vnocId = await lookupVnocDomainId(domain);
+    const { vnocDomainId: vnocId } = await lookupVnocExternalApi(domain);
     const slug = domain.replace(/\./g, "-");
 
     if (existing && existing.vnoc_id == null) {

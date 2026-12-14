@@ -631,6 +631,7 @@ export async function sweepStuckModules() {
       status: "pending",
       date_added: { lt: neverStartedCutoff },
     },
+    orderBy: { id: "asc" },
     select: { id: true },
     take: 5,
   });
@@ -647,6 +648,7 @@ export async function sweepStuckModules() {
         { status: "running", started_at: { lt: runningCutoff } },
       ],
     },
+    orderBy: { id: "asc" },
     take: 4,
   });
 
@@ -672,6 +674,7 @@ export async function sweepStuckModules() {
   // Also finalize jobs whose modules are all terminal but header still running.
   const runningJobs = await prisma.brand_analysis.findMany({
     where: { status: { in: ["pending", "running"] } },
+    orderBy: { id: "asc" },
     select: { id: true },
     take: 20,
   });
@@ -685,6 +688,7 @@ export async function sweepStuckModules() {
       status: "running",
       started_at: { lt: neverStartedCutoff },
     },
+    orderBy: { id: "asc" },
     select: { id: true },
     take: 5,
   });

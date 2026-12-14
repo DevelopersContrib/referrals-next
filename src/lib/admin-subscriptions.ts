@@ -124,6 +124,7 @@ export async function listSubscriptions(opts: {
   if (search) {
     const matches = await prisma.members.findMany({
       where: { OR: [{ email: { contains: search } }, { name: { contains: search } }] },
+      orderBy: { id: "desc" },
       select: { id: true },
       take: 500,
     });

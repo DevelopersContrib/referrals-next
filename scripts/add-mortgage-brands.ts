@@ -66,6 +66,7 @@ async function main() {
 
     const existing = await prisma.member_urls.findFirst({
       where: { OR: [{ domain }, { domain: `www.${domain}` }] },
+      orderBy: { id: "asc" },
       select: { id: true, vnoc_id: true, in_vnoc: true, referral_campaign_id: true },
     });
 

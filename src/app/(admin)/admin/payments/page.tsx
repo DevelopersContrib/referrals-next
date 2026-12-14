@@ -42,6 +42,7 @@ export default async function AdminPaymentsPage({
       where: {
         OR: [{ email: { contains: search } }, { name: { contains: search } }],
       },
+      orderBy: { id: "desc" },
       select: { id: true },
       take: 500,
     });

@@ -36,8 +36,32 @@ describe("memberMayClaimBrandDomain", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.code).toBe(VNOC_BRAND_RESERVED_CODE);
-      expect(r.message).toMatch(/network brand/i);
+      expect(r.message).toMatch(/vnoc network/i);
+      expect(r.message).toMatch(/admin privileges/i);
     }
+  });
+
+  it("blocks a member when the VNOC registry cannot be reached", async () => {
+    const r = await memberMayClaimBrandDomain(
+      { domain: "handyman.com", isAdmin: false },
+      {
+        registryLookup: async () => ({ matched: false, unreachable: true }),
+        localVnocExists: noLocal,
+      },
+    );
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.code).toBe(VNOC_BRAND_RESERVED_CODE);
+  });
+
+  it("lets a platform admin through when the VNOC registry is unreachable", async () => {
+    const r = await memberMayClaimBrandDomain(
+      { domain: "handyman.com", isAdmin: true },
+      {
+        registryLookup: async () => ({ matched: false, unreachable: true }),
+        localVnocExists: noLocal,
+      },
+    );
+    expect(r).toEqual({ ok: true });
   });
 
   it("blocks a member when a local network brand already exists", async () => {

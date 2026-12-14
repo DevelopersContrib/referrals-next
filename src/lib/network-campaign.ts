@@ -131,9 +131,9 @@ export async function findVnocOwnerMemberId(): Promise<number | null> {
  * When `findVnocBrand` returns nothing, check the VNOC external API and
  * auto-create the `member_urls` row if the domain exists in the VNOC portfolio.
  *
- * Race-safe both when a DB unique index enforces uniqueness (catches P2002 and
- * refetches) and under the current schema without a unique index on
- * `member_urls.domain` (lowest-id row wins; duplicate orphan is deleted).
+ * Race-safe via unique index `uniq_member_urls_vnoc_id`: a concurrent insert
+ * of the same VNOC id raises P2002 and we refetch the winning row. No rows
+ * are deleted.
  */
 export async function findOrCreateVnocBrand(
   domain: string,
@@ -156,7 +156,6 @@ export async function findOrCreateVnocBrand(
   if (raceCheck) return raceCheck;
 
   const slug = slugifyDomain(domain);
-  let row: VnocBrandRow;
   try {
     const created = await prisma.member_urls.create({
       data: {
@@ -169,7 +168,7 @@ export async function findOrCreateVnocBrand(
         description: vnoc.description ?? null,
       },
     });
-    row = {
+    return {
       id: created.id,
       domain: created.domain,
       member_id: created.member_id,
@@ -182,26 +181,6 @@ export async function findOrCreateVnocBrand(
     }
     throw err;
   }
-
-  // Without a DB unique index on member_urls.domain, two concurrent creates
-  // can both succeed. Keep the oldest (lowest id) row and delete our orphan.
-  const older = await prisma.member_urls.findFirst({
-    where: {
-      NOT: { vnoc_id: null },
-      OR: [{ domain }, { domain: `www.${domain}` }],
-      id: { lt: row.id },
-    },
-    orderBy: { id: "asc" },
-    select: VNOC_BRAND_SELECT,
-  });
-  if (older) {
-    await prisma.member_urls.deleteMany({
-      where: { id: row.id, referral_campaign_id: null },
-    });
-    return older;
-  }
-
-  return row;
 }
 
 /**

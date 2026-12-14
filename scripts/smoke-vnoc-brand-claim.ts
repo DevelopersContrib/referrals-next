@@ -43,7 +43,20 @@ async function main() {
   if (blocked.ok || blocked.code !== VNOC_BRAND_RESERVED_CODE) {
     fail("members must be blocked from VNOC registry domains");
   }
+  if (!blocked.ok && !/admin privileges/i.test(blocked.message)) {
+    fail(`blocked message should mention admin privileges: ${blocked.message}`);
+  }
   pass("members cannot claim a VNOC registry domain");
+
+  const lookupDown = await memberMayClaimBrandDomain(
+    { domain: "handyman.com", isAdmin: false },
+    {
+      registryLookup: async () => ({ matched: false, unreachable: true }),
+      localVnocExists: async () => false,
+    },
+  );
+  if (lookupDown.ok) fail("members must be blocked when VNOC lookup is unreachable");
+  pass("members are blocked when VNOC lookup fails");
 
   const adminOk = await memberMayClaimBrandDomain(
     { domain: "handyman.com", isAdmin: true },
@@ -82,6 +95,12 @@ async function main() {
     fail("admin brand create must not be blocked by the member VNOC guard");
   }
   pass("admin brand create stays unblocked");
+
+  const networkCreate = readRepoFile("src/lib/network-campaign.ts");
+  if (networkCreate.includes("member_urls.deleteMany")) {
+    fail("findOrCreateVnocBrand must not delete duplicate brand rows");
+  }
+  pass("network brand create does not delete member_urls rows");
 
   console.log("\nAll VNOC brand-claim checks passed.\n");
 }

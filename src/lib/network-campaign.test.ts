@@ -30,7 +30,7 @@ const db = vi.hoisted(() => {
     widgets: [] as { campaign_id: number }[],
     nextCampaignId: 1000,
     nextBrandId: 100,
-    enforceUniqueDomain: false,
+    enforceUniqueVnocId: true,
   };
 
   const tx = {
@@ -133,11 +133,12 @@ const db = vi.hoisted(() => {
       },
       create: async ({ data }: { data: any }) => {
         if (
-          state.enforceUniqueDomain &&
-          state.brands.some((b) => b.domain === data.domain)
+          state.enforceUniqueVnocId &&
+          data.vnoc_id != null &&
+          state.brands.some((b) => b.vnoc_id === data.vnoc_id)
         ) {
           const err = Object.assign(
-            new Error("Unique constraint failed on the constraint: `uniq_member_urls_domain`"),
+            new Error("Unique constraint failed on the constraint: `uniq_member_urls_vnoc_id`"),
             { code: "P2002" },
           );
           throw err;
@@ -503,7 +504,7 @@ describe("findOrCreateVnocBrand — concurrency", () => {
     db.state.widgets = [];
     db.state.nextCampaignId = 1000;
     db.state.nextBrandId = 100;
-    db.state.enforceUniqueDomain = false;
+    db.state.enforceUniqueVnocId = true;
   });
 
   function synchronizedLookup(vnocDomainId: number) {
@@ -526,41 +527,7 @@ describe("findOrCreateVnocBrand — concurrency", () => {
   }
 
   it("handles P2002 unique-constraint races by refetching the winning row", async () => {
-    db.state.enforceUniqueDomain = true;
-
-    const origCreate = db.prisma.member_urls.create;
-    let enteredCreate = 0;
-    let releaseCreates!: () => void;
-    const createGate = new Promise<void>((resolve) => {
-      releaseCreates = resolve;
-    });
-    db.prisma.member_urls.create = async (args) => {
-      enteredCreate += 1;
-      if (enteredCreate === 2) releaseCreates();
-      await createGate;
-      return origCreate(args);
-    };
-
-    try {
-      const lookup = synchronizedLookup(16537);
-      const [a, b] = await Promise.all([
-        findOrCreateVnocBrand("mortgagerefi.com", "MortgageRefi", lookup),
-        findOrCreateVnocBrand("mortgagerefi.com", "MortgageRefi", lookup),
-      ]);
-
-      expect(a).not.toBeNull();
-      expect(b).not.toBeNull();
-      expect(a!.id).toBe(b!.id);
-      expect(
-        db.state.brands.filter((row) => row.domain === "mortgagerefi.com"),
-      ).toHaveLength(1);
-    } finally {
-      db.prisma.member_urls.create = origCreate;
-    }
-  });
-
-  it("collapses concurrent creates when DB lacks a unique index and deletes the duplicate orphan", async () => {
-    db.state.enforceUniqueDomain = false;
+    db.state.enforceUniqueVnocId = true;
 
     const origCreate = db.prisma.member_urls.create;
     let enteredCreate = 0;

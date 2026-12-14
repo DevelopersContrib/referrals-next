@@ -214,7 +214,8 @@ export function BrandEditPanel({
       } else if (!data.available) {
         setDomainStatus(
           data.reserved_vnoc
-            ? "This is a Referrals.com network brand. Only the platform team can add it."
+            ? data.message ||
+              "This domain is included in the VNOC network and needs admin privileges."
             : data.is_admin
               ? "This was already setup."
               : "Domain is not available!",

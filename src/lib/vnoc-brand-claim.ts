@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 import { corsHeaders } from "@/lib/api/helpers";
-import { isVnocNetworkDomain } from "@/lib/go-referral";
 import { normalizeDomain } from "@/lib/domain-brand";
 import { prisma } from "@/lib/prisma";
 import { memberIdIsPlatformAdmin } from "@/lib/platform-admin";
+import { vnocPrisma } from "@/lib/vnoc-db";
 
 /** Network / VNOC portfolio domains may only be added by a platform admin. */
 export const VNOC_BRAND_RESERVED_CODE = "VNOC_BRAND_RESERVED";
 export const VNOC_BRAND_RESERVED_MESSAGE =
-  "That website is a Referrals.com network brand. Only the platform team can add it. Use your own domain.";
+  "This domain is included in the VNOC network and needs admin privileges.";
 
 export class VnocBrandReservedError extends Error {
   readonly code = VNOC_BRAND_RESERVED_CODE;
@@ -22,7 +22,10 @@ export type VnocBrandClaimResult =
   | { ok: true }
   | { ok: false; code: typeof VNOC_BRAND_RESERVED_CODE; message: string };
 
-export type VnocRegistryLookup = (domain: string) => Promise<{ matched: boolean }>;
+export type VnocRegistryLookup = (domain: string) => Promise<{
+  matched: boolean;
+  unreachable?: boolean;
+}>;
 
 /** Bare + www variants so handyman.com and www.handyman.com collide. */
 export function domainClaimKeys(input: string): string[] {
@@ -40,7 +43,7 @@ async function defaultLocalVnocExists(
   const row = await prisma.member_urls.findFirst({
     where: {
       domain: { in: keys },
-      OR: [{ in_vnoc: true }, { vnoc_id: { not: null } }],
+      OR: [{ in_vnoc: true }, { vnoc_id: { gt: 0 } }],
       ...(excludeBrandId ? { NOT: { id: excludeBrandId } } : {}),
     },
     orderBy: { id: "asc" },
@@ -49,18 +52,30 @@ async function defaultLocalVnocExists(
   return Boolean(row);
 }
 
-async function defaultRegistryLookup(domain: string): Promise<{ matched: boolean }> {
+async function defaultRegistryLookup(
+  domain: string,
+): Promise<{ matched: boolean; unreachable?: boolean }> {
+  if (!vnocPrisma) return { matched: false, unreachable: true };
+  const clean = normalizeDomain(domain);
+  if (!clean) return { matched: false };
   try {
-    return { matched: await isVnocNetworkDomain(domain) };
-  } catch {
-    return { matched: false };
+    const rows = await vnocPrisma.$queryRawUnsafe<{ n: number }[]>(
+      `SELECT 1 AS n FROM Domains WHERE DomainName = ? OR DomainName = ? LIMIT 1`,
+      clean,
+      `www.${clean}`,
+    );
+    return { matched: rows.length > 0 };
+  } catch (err) {
+    console.error("[vnoc-brand-claim] VNOC registry lookup failed:", err);
+    return { matched: false, unreachable: true };
   }
 }
 
 /**
  * Can this caller create or retarget a brand at `domain`?
  * Platform admins always may. Everyone else is blocked when the host is in
- * the VNOC portfolio or already stored as a network brand.
+ * the VNOC portfolio, already stored as a network brand, or the registry
+ * cannot be reached.
  */
 export async function memberMayClaimBrandDomain(
   opts: {
@@ -89,7 +104,8 @@ export async function memberMayClaimBrandDomain(
 
   const registryLookup = deps?.registryLookup ?? defaultRegistryLookup;
   const registry = await registryLookup(domain);
-  if (registry.matched) {
+  // Fail closed: if we cannot ask the registry, do not let a member claim it.
+  if (registry.matched || registry.unreachable) {
     return {
       ok: false,
       code: VNOC_BRAND_RESERVED_CODE,

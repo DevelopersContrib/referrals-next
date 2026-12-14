@@ -480,7 +480,7 @@ model member_urls {
   description          String?   @db.Text
   member_id            Int
   in_vnoc              Boolean?  @default(false)
-  vnoc_id              Int?
+  vnoc_id              Int?      @unique(map: "uniq_member_urls_vnoc_id")
   date_added           DateTime  @default(now()) @db.Timestamp(0)
   domain               String    @db.VarChar(100)
   background_image     String?   @db.VarChar(200)

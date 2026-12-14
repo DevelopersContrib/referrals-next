@@ -27,18 +27,33 @@
  */
 
 import "dotenv/config";
+import { realpathSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const DEFAULT_BASE_URL = "https://www.referrals.com";
 
-type StageStatus = "pass" | "fail" | "warn";
+export type StageStatus = "pass" | "fail" | "warn";
 
-type StageResult = {
+export type StageResult = {
   stage: string;
   description: string;
   status: StageStatus;
   detail: string;
   durationMs: number;
 };
+
+export type StageOutcome =
+  | { status: StageStatus; detail: string; durationMs: number }
+  | {
+      response: Response;
+      durationMs: number;
+      evaluate: (
+        response: Response,
+      ) =>
+        | { status: StageStatus; detail: string }
+        | Promise<{ status: StageStatus; detail: string }>;
+    };
 
 const results: StageResult[] = [];
 
@@ -70,14 +85,14 @@ async function timedFetch(
   return { response, durationMs };
 }
 
-function isCloudflareChallenged(response: Response): boolean {
+export function isCloudflareChallenged(response: Response): boolean {
   return (
     response.status === 403 &&
     (response.headers.get("cf-mitigated") ?? "").includes("challenge")
   );
 }
 
-const CF_WARN_DETAIL =
+export const CF_WARN_DETAIL =
   "INCONCLUSIVE — 403 Cloudflare bot challenge; stage not verified (see docs for WAF skip rule)";
 
 const STATUS_ICON: Record<StageStatus, string> = {
@@ -94,325 +109,316 @@ function record(result: StageResult) {
   );
 }
 
-// ── Stage 1: Refer link redirect ───────────────────────────────────
-async function checkReferLink(baseUrl: string) {
-  const stage = "S1-refer-link";
-  const description = "/go/<domain> returns 302 + sets rref cookie";
-  try {
-    const { response, durationMs } = await timedFetch(
-      `${baseUrl}/go/example-test-domain.com`,
-      { redirect: "manual" },
-    );
-    const status = response.status;
-    const location = response.headers.get("location") ?? "";
-    const isRedirect = status >= 300 && status < 400;
-    const cf = isCloudflareChallenged(response);
-    if (cf) {
-      record({ stage, description, status: "warn", detail: CF_WARN_DETAIL, durationMs });
-      return;
-    }
-    const hasAttribution =
-      location.includes("rref=") ||
-      location.includes("utm_source=referral") ||
-      (response.headers.get("set-cookie") ?? "").includes("rref=");
-    record({
-      stage,
-      description,
-      status: isRedirect ? "pass" : "fail",
-      detail: `${status} → ${location.slice(0, 120)}${hasAttribution ? " (attributed)" : " (unattributed, expected for unknown domain)"}`,
-      durationMs,
-    });
-  } catch (error) {
-    record({
-      stage,
-      description,
-      status: "fail",
-      detail: `Fetch failed: ${error instanceof Error ? error.message : String(error)}`,
-      durationMs: 0,
-    });
-  }
-}
+export async function runStage(
+  stage: string,
+  description: string,
+  fn: () => Promise<StageOutcome>,
+  opts?: {
+    errorPrefix?: string;
+    firstLineOnly?: boolean;
+    recorder?: (result: StageResult) => void;
+  },
+): Promise<StageResult> {
+  const errorPrefix = opts?.errorPrefix ?? "Fetch failed";
+  const sink = opts?.recorder ?? record;
+  let result: StageResult;
 
-// ── Stage 2: Legacy refer link ─────────────────────────────────────
-async function checkLegacyReferLink(baseUrl: string) {
-  const stage = "S2-legacy-refer";
-  const description = "/go?url=<dest>&ref=<domain> returns 302";
   try {
-    const url = `${baseUrl}/go?url=${encodeURIComponent(`${baseUrl}/signup`)}&ref=example-test.com`;
-    const { response, durationMs } = await timedFetch(url, {
-      redirect: "manual",
-    });
-    const status = response.status;
-    const location = response.headers.get("location") ?? "";
-    const cf = isCloudflareChallenged(response);
-    if (cf) {
-      record({ stage, description, status: "warn", detail: CF_WARN_DETAIL, durationMs });
-      return;
-    }
-    record({
-      stage,
-      description,
-      status: status >= 300 && status < 400 ? "pass" : "fail",
-      detail: `${status} → ${location.slice(0, 120)}`,
-      durationMs,
-    });
-  } catch (error) {
-    record({
-      stage,
-      description,
-      status: "fail",
-      detail: `Fetch failed: ${error instanceof Error ? error.message : String(error)}`,
-      durationMs: 0,
-    });
-  }
-}
-
-// ── Stage 3: Brand page renders ────────────────────────────────────
-async function checkBrandPage(baseUrl: string) {
-  const stage = "S3-brand-page";
-  const description = "Site home page renders (200)";
-  try {
-    const { response, durationMs } = await timedFetch(baseUrl, {
-      redirect: "follow",
-    });
-    const cf = isCloudflareChallenged(response);
-    if (cf) {
-      record({ stage, description, status: "warn", detail: CF_WARN_DETAIL, durationMs });
-      return;
-    }
-    const contentType = response.headers.get("content-type") ?? "";
-    record({
-      stage,
-      description,
-      status: response.status === 200 ? "pass" : "fail",
-      detail: `${response.status} ${contentType.split(";")[0]}`,
-      durationMs,
-    });
-  } catch (error) {
-    record({
-      stage,
-      description,
-      status: "fail",
-      detail: `Fetch failed: ${error instanceof Error ? error.message : String(error)}`,
-      durationMs: 0,
-    });
-  }
-}
-
-// ── Stage 4: Billing page responds ─────────────────────────────────
-async function checkBillingPage(baseUrl: string) {
-  const stage = "S4-billing-page";
-  const description = "/billing responds (200 or auth redirect)";
-  try {
-    const { response, durationMs } = await timedFetch(`${baseUrl}/billing`, {
-      redirect: "manual",
-    });
-    const status = response.status;
-    const cf = isCloudflareChallenged(response);
-    if (cf) {
-      record({ stage, description, status: "warn", detail: CF_WARN_DETAIL, durationMs });
-      return;
-    }
-    const location = response.headers.get("location") ?? "";
-    const pass = status === 200 || (status >= 300 && status < 400);
-    record({
-      stage,
-      description,
-      status: pass ? "pass" : "fail",
-      detail:
-        status >= 300
-          ? `${status} → ${location.slice(0, 100)} (auth redirect, expected for anonymous)`
-          : `${status}`,
-      durationMs,
-    });
-  } catch (error) {
-    record({
-      stage,
-      description,
-      status: "fail",
-      detail: `Fetch failed: ${error instanceof Error ? error.message : String(error)}`,
-      durationMs: 0,
-    });
-  }
-}
-
-// ── Stage 5: Checkout-config endpoint ──────────────────────────────
-async function checkCheckoutConfigEndpoint(baseUrl: string) {
-  const stage = "S5-checkout-config";
-  const description = "/api/billing/checkout-config responds (401 without auth = API deployed)";
-  try {
-    const { response, durationMs } = await timedFetch(
-      `${baseUrl}/api/billing/checkout-config?planId=2`,
-    );
-    const status = response.status;
-    const cf = isCloudflareChallenged(response);
-    if (cf) {
-      record({ stage, description, status: "warn", detail: CF_WARN_DETAIL, durationMs });
-      return;
-    }
-    // 401 (no session) confirms the API route is deployed and responding.
-    // 400 (planId missing) or 503 (PayPal not configured) would be problems.
-    const pass = status === 401 || status === 400;
-    let detail = `${status}`;
-    try {
-      const body = (await response.json()) as { error?: string; code?: string };
-      detail = `${status} — ${body.error ?? body.code ?? "ok"}`;
-    } catch {
-      /* non-JSON is fine */
-    }
-    record({ stage, description, status: pass ? "pass" : "fail", detail, durationMs });
-  } catch (error) {
-    record({
-      stage,
-      description,
-      status: "fail",
-      detail: `Fetch failed: ${error instanceof Error ? error.message : String(error)}`,
-      durationMs: 0,
-    });
-  }
-}
-
-// ── Stage 6: Pricing page renders ──────────────────────────────────
-async function checkPricingPage(baseUrl: string) {
-  const stage = "S6-pricing-page";
-  const description = "Pricing page renders (200)";
-  try {
-    let url = `${baseUrl}/pricing`;
-    let { response, durationMs } = await timedFetch(url, {
-      redirect: "follow",
-    });
-    if (response.status === 404) {
-      url = `${baseUrl}/network/referrals.com/pricing`;
-      ({ response, durationMs } = await timedFetch(url, {
-        redirect: "follow",
-      }));
-    }
-    const cf = isCloudflareChallenged(response);
-    if (cf) {
-      record({ stage, description, status: "warn", detail: CF_WARN_DETAIL, durationMs });
-      return;
-    }
-    record({
-      stage,
-      description,
-      status: response.status === 200 ? "pass" : "fail",
-      detail: `${response.status} at ${url}`,
-      durationMs,
-    });
-  } catch (error) {
-    record({
-      stage,
-      description,
-      status: "fail",
-      detail: `Fetch failed: ${error instanceof Error ? error.message : String(error)}`,
-      durationMs: 0,
-    });
-  }
-}
-
-// ── Stage 7: Plans API ─────────────────────────────────────────────
-async function checkPlansApi(baseUrl: string) {
-  const stage = "S7-plans-api";
-  const description = "/api/billing/plans responds with plan data";
-  try {
-    const { response, durationMs } = await timedFetch(
-      `${baseUrl}/api/billing/plans`,
-    );
-    const status = response.status;
-    const cf = isCloudflareChallenged(response);
-    if (cf) {
-      record({ stage, description, status: "warn", detail: CF_WARN_DETAIL, durationMs });
-      return;
-    }
-    const pass = status === 200 || status === 401;
-    let detail = `${status}`;
-    if (status === 200) {
-      try {
-        const body = await response.json();
-        const count = Array.isArray(body) ? body.length : "non-array";
-        detail = `${status} — ${count} plans`;
-      } catch {
-        detail = `${status} — non-JSON`;
+    const outcome = await fn();
+    if ("response" in outcome) {
+      if (isCloudflareChallenged(outcome.response)) {
+        result = {
+          stage,
+          description,
+          status: "warn",
+          detail: CF_WARN_DETAIL,
+          durationMs: outcome.durationMs,
+        };
+      } else {
+        const evaluated = await outcome.evaluate(outcome.response);
+        result = {
+          stage,
+          description,
+          status: evaluated.status,
+          detail: evaluated.detail,
+          durationMs: outcome.durationMs,
+        };
       }
+    } else {
+      result = {
+        stage,
+        description,
+        status: outcome.status,
+        detail: outcome.detail,
+        durationMs: outcome.durationMs,
+      };
     }
-    record({ stage, description, status: pass ? "pass" : "fail", detail, durationMs });
   } catch (error) {
-    record({
+    const rawMsg = error instanceof Error ? error.message : String(error);
+    const msg = opts?.firstLineOnly ? rawMsg.split("\n")[0] : rawMsg;
+    result = {
       stage,
       description,
       status: "fail",
-      detail: `Fetch failed: ${error instanceof Error ? error.message : String(error)}`,
+      detail: `${errorPrefix}: ${msg}`,
       durationMs: 0,
-    });
+    };
   }
+
+  sink(result);
+  return result;
 }
 
-// ── Stage 8: DB read-only counts (optional) ────────────────────────
+async function checkReferLink(baseUrl: string) {
+  await runStage(
+    "S1-refer-link",
+    "/go/<domain> returns 302 + sets rref cookie",
+    async () => {
+      const { response, durationMs } = await timedFetch(
+        `${baseUrl}/go/example-test-domain.com`,
+        { redirect: "manual" },
+      );
+      return {
+        response,
+        durationMs,
+        evaluate: (res) => {
+          const status = res.status;
+          const location = res.headers.get("location") ?? "";
+          const isRedirect = status >= 300 && status < 400;
+          const hasAttribution =
+            location.includes("rref=") ||
+            location.includes("utm_source=referral") ||
+            (res.headers.get("set-cookie") ?? "").includes("rref=");
+          return {
+            status: isRedirect ? "pass" : "fail",
+            detail: `${status} → ${location.slice(0, 120)}${hasAttribution ? " (attributed)" : " (unattributed, expected for unknown domain)"}`,
+          };
+        },
+      };
+    },
+  );
+}
+
+async function checkLegacyReferLink(baseUrl: string) {
+  await runStage(
+    "S2-legacy-refer",
+    "/go?url=<dest>&ref=<domain> returns 302",
+    async () => {
+      const url = `${baseUrl}/go?url=${encodeURIComponent(`${baseUrl}/signup`)}&ref=example-test.com`;
+      const { response, durationMs } = await timedFetch(url, {
+        redirect: "manual",
+      });
+      return {
+        response,
+        durationMs,
+        evaluate: (res) => {
+          const status = res.status;
+          const location = res.headers.get("location") ?? "";
+          return {
+            status: status >= 300 && status < 400 ? "pass" : "fail",
+            detail: `${status} → ${location.slice(0, 120)}`,
+          };
+        },
+      };
+    },
+  );
+}
+
+async function checkBrandPage(baseUrl: string) {
+  await runStage(
+    "S3-brand-page",
+    "Site home page renders (200)",
+    async () => {
+      const { response, durationMs } = await timedFetch(baseUrl, {
+        redirect: "follow",
+      });
+      return {
+        response,
+        durationMs,
+        evaluate: (res) => {
+          const contentType = res.headers.get("content-type") ?? "";
+          return {
+            status: res.status === 200 ? "pass" : "fail",
+            detail: `${res.status} ${contentType.split(";")[0]}`,
+          };
+        },
+      };
+    },
+  );
+}
+
+async function checkBillingPage(baseUrl: string) {
+  await runStage(
+    "S4-billing-page",
+    "/billing responds (200 or auth redirect)",
+    async () => {
+      const { response, durationMs } = await timedFetch(`${baseUrl}/billing`, {
+        redirect: "manual",
+      });
+      return {
+        response,
+        durationMs,
+        evaluate: (res) => {
+          const status = res.status;
+          const location = res.headers.get("location") ?? "";
+          const pass = status === 200 || (status >= 300 && status < 400);
+          return {
+            status: pass ? "pass" : "fail",
+            detail:
+              status >= 300
+                ? `${status} → ${location.slice(0, 100)} (auth redirect, expected for anonymous)`
+                : `${status}`,
+          };
+        },
+      };
+    },
+  );
+}
+
+async function checkCheckoutConfigEndpoint(baseUrl: string) {
+  await runStage(
+    "S5-checkout-config",
+    "/api/billing/checkout-config responds (401 without auth = API deployed)",
+    async () => {
+      const { response, durationMs } = await timedFetch(
+        `${baseUrl}/api/billing/checkout-config?planId=2`,
+      );
+      return {
+        response,
+        durationMs,
+        evaluate: async (res) => {
+          const status = res.status;
+          // 401 (no session) confirms the API route is deployed and responding.
+          const pass = status === 401 || status === 400;
+          let detail = `${status}`;
+          try {
+            const body = (await res.json()) as { error?: string; code?: string };
+            detail = `${status} — ${body.error ?? body.code ?? "ok"}`;
+          } catch {
+            /* non-JSON is fine */
+          }
+          return { status: pass ? "pass" : "fail", detail };
+        },
+      };
+    },
+  );
+}
+
+async function checkPricingPage(baseUrl: string) {
+  await runStage(
+    "S6-pricing-page",
+    "Pricing page renders (200)",
+    async () => {
+      let url = `${baseUrl}/pricing`;
+      let { response, durationMs } = await timedFetch(url, {
+        redirect: "follow",
+      });
+      if (response.status === 404) {
+        url = `${baseUrl}/network/referrals.com/pricing`;
+        ({ response, durationMs } = await timedFetch(url, {
+          redirect: "follow",
+        }));
+      }
+      const finalUrl = url;
+      return {
+        response,
+        durationMs,
+        evaluate: (res) => ({
+          status: res.status === 200 ? "pass" : "fail",
+          detail: `${res.status} at ${finalUrl}`,
+        }),
+      };
+    },
+  );
+}
+
+async function checkPlansApi(baseUrl: string) {
+  await runStage(
+    "S7-plans-api",
+    "/api/billing/plans responds with plan data",
+    async () => {
+      const { response, durationMs } = await timedFetch(
+        `${baseUrl}/api/billing/plans`,
+      );
+      return {
+        response,
+        durationMs,
+        evaluate: async (res) => {
+          const status = res.status;
+          const pass = status === 200 || status === 401;
+          let detail = `${status}`;
+          if (status === 200) {
+            try {
+              const body = await res.json();
+              const count = Array.isArray(body) ? body.length : "non-array";
+              detail = `${status} — ${count} plans`;
+            } catch {
+              detail = `${status} — non-JSON`;
+            }
+          }
+          return { status: pass ? "pass" : "fail", detail };
+        },
+      };
+    },
+  );
+}
+
 async function checkDbCounts() {
-  const stage = "S8-db-counts";
-  const description = "Read-only DB SELECT counts (optional)";
-  if (!process.env.DATABASE_URL) {
-    record({
-      stage,
-      description,
-      status: "pass",
-      detail: "Skipped: no DATABASE_URL",
-      durationMs: 0,
-    });
-    return;
-  }
+  await runStage(
+    "S8-db-counts",
+    "Read-only DB SELECT counts (optional)",
+    async () => {
+      if (!process.env.DATABASE_URL) {
+        return {
+          status: "pass",
+          detail: "Skipped: no DATABASE_URL",
+          durationMs: 0,
+        };
+      }
 
-  try {
-    const { PrismaClient } = await import("@prisma/client");
-    const prisma = new PrismaClient();
-    const start = performance.now();
+      const { PrismaClient } = await import("@prisma/client");
+      const prisma = new PrismaClient();
+      const start = performance.now();
 
-    const [
-      checkoutAttempts,
-      checkoutEvents,
-      webhookEvents,
-      memberPayments,
-      recentErrors,
-    ] = await Promise.all([
-      prisma.billing_checkout_attempts.count(),
-      prisma.billing_checkout_events.count(),
-      prisma.billing_paypal_webhook_events.count(),
-      prisma.member_payment.count(),
-      prisma.$queryRawUnsafe<{ c: bigint }[]>(
-        `SELECT COUNT(*) AS c FROM billing_checkout_events WHERE event_name IN ('server_error','client_error') AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)`,
-      ),
-    ]);
+      try {
+        const [
+          checkoutAttempts,
+          checkoutEvents,
+          webhookEvents,
+          memberPayments,
+          recentErrors,
+        ] = await Promise.all([
+          prisma.billing_checkout_attempts.count(),
+          prisma.billing_checkout_events.count(),
+          prisma.billing_paypal_webhook_events.count(),
+          prisma.member_payment.count(),
+          prisma.$queryRawUnsafe<{ c: bigint }[]>(
+            `SELECT COUNT(*) AS c FROM billing_checkout_events WHERE event_name IN ('server_error','client_error') AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)`,
+          ),
+        ]);
 
-    const durationMs = Math.round(performance.now() - start);
-    const errorCount7d = Number(recentErrors[0]?.c ?? 0);
+        const durationMs = Math.round(performance.now() - start);
+        const errorCount7d = Number(recentErrors[0]?.c ?? 0);
 
-    await prisma.$disconnect();
-
-    record({
-      stage,
-      description,
-      status: "pass",
-      detail: [
-        `attempts=${checkoutAttempts}`,
-        `events=${checkoutEvents}`,
-        `webhooks=${webhookEvents}`,
-        `payments=${memberPayments}`,
-        `errors_7d=${errorCount7d}`,
-      ].join(", "),
-      durationMs,
-    });
-  } catch (error) {
-    record({
-      stage,
-      description,
-      status: "fail",
-      detail: `DB query failed: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`,
-      durationMs: 0,
-    });
-  }
+        return {
+          status: "pass",
+          detail: [
+            `attempts=${checkoutAttempts}`,
+            `events=${checkoutEvents}`,
+            `webhooks=${webhookEvents}`,
+            `payments=${memberPayments}`,
+            `errors_7d=${errorCount7d}`,
+          ].join(", "),
+          durationMs,
+        };
+      } finally {
+        await prisma.$disconnect();
+      }
+    },
+    { errorPrefix: "DB query failed", firstLineOnly: true },
+  );
 }
 
-// ── Main ───────────────────────────────────────────────────────────
 async function main() {
   const { baseUrl } = parseArgs();
   console.error(`\nReferral funnel smoke test — ${baseUrl}`);
@@ -449,8 +455,8 @@ async function main() {
     );
   }
 
-  // B4 verdict — a 401 on checkout-config confirms the API route is deployed
-  // and responding, but does NOT confirm end-to-end checkout works.
+  // A 401 on checkout-config confirms the API route is deployed and responding,
+  // but does NOT confirm end-to-end checkout works.
   const s5 = results.find((r) => r.stage === "S5-checkout-config");
   const apiDeployed = s5?.status === "pass";
   const apiInconclusive = s5?.status === "warn";
@@ -461,7 +467,6 @@ async function main() {
       : "B4 checkout-config endpoint may be down — investigate";
   console.error(`  B4 status: ${b4Verdict}\n`);
 
-  // JSON output for CI
   const report = {
     baseUrl,
     timestamp: new Date().toISOString(),
@@ -478,7 +483,21 @@ async function main() {
   process.exit(failed > 0 ? 1 : 0);
 }
 
-main().catch((error) => {
-  console.error("Fatal:", error);
-  process.exit(1);
-});
+function isDirectExecution(): boolean {
+  if (!process.argv[1]) return false;
+  try {
+    return (
+      realpathSync(process.argv[1]) ===
+      realpathSync(fileURLToPath(import.meta.url))
+    );
+  } catch {
+    return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  }
+}
+
+if (isDirectExecution()) {
+  main().catch((error) => {
+    console.error("Fatal:", error);
+    process.exit(1);
+  });
+}

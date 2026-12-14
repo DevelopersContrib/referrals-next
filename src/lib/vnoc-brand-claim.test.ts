@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   VNOC_BRAND_RESERVED_CODE,
   domainClaimKeys,
+  isPlatformNetworkHost,
   memberMayClaimBrandDomain,
 } from "./vnoc-brand-claim";
 
@@ -16,6 +17,16 @@ describe("domainClaimKeys", () => {
       "handyman.com",
       "www.handyman.com",
     ]);
+  });
+});
+
+describe("isPlatformNetworkHost", () => {
+  it("treats referrals.com and its hosts as platform network", () => {
+    expect(isPlatformNetworkHost("https://www.referrals.com")).toBe(true);
+    expect(isPlatformNetworkHost("referrals.com")).toBe(true);
+    expect(isPlatformNetworkHost("www.referrals.com")).toBe(true);
+    expect(isPlatformNetworkHost("go.referrals.com")).toBe(true);
+    expect(isPlatformNetworkHost("mybakery.example")).toBe(false);
   });
 });
 
@@ -75,6 +86,22 @@ describe("memberMayClaimBrandDomain", () => {
   it("allows a member to add their own non-network domain", async () => {
     const r = await memberMayClaimBrandDomain(
       { domain: "mybakery.example", isAdmin: false },
+      { registryLookup: allowRegistry, localVnocExists: noLocal },
+    );
+    expect(r).toEqual({ ok: true });
+  });
+
+  it("blocks an external member from adding referrals.com even if registry misses it", async () => {
+    const r = await memberMayClaimBrandDomain(
+      { domain: "www.referrals.com", isAdmin: false },
+      { registryLookup: allowRegistry, localVnocExists: noLocal },
+    );
+    expect(r.ok).toBe(false);
+  });
+
+  it("lets a VNOC admin or team member add referrals.com", async () => {
+    const r = await memberMayClaimBrandDomain(
+      { domain: "referrals.com", isAdmin: true },
       { registryLookup: allowRegistry, localVnocExists: noLocal },
     );
     expect(r).toEqual({ ok: true });

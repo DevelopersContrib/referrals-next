@@ -2,10 +2,9 @@ import { NextResponse } from "next/server";
 import { corsHeaders } from "@/lib/api/helpers";
 import { normalizeDomain } from "@/lib/domain-brand";
 import { prisma } from "@/lib/prisma";
-import { memberIdIsPlatformAdmin } from "@/lib/platform-admin";
 import { vnocPrisma } from "@/lib/vnoc-db";
 
-/** Network / VNOC portfolio domains may only be added by a platform admin. */
+/** Network / VNOC portfolio domains may only be added by an admin or team member. */
 export const VNOC_BRAND_RESERVED_CODE = "VNOC_BRAND_RESERVED";
 export const VNOC_BRAND_RESERVED_MESSAGE =
   "This domain is included in the VNOC network and needs admin privileges.";
@@ -32,6 +31,14 @@ export function domainClaimKeys(input: string): string[] {
   const bare = normalizeDomain(input);
   if (!bare) return [];
   return [bare, `www.${bare}`];
+}
+
+/** Platform hosts: never claimable by an external member. */
+export function isPlatformNetworkHost(domain: string): boolean {
+  const bare = normalizeDomain(domain);
+  if (!bare) return false;
+  const host = bare.replace(/^www\./, "");
+  return host === "referrals.com" || host.endsWith(".referrals.com");
 }
 
 async function defaultLocalVnocExists(
@@ -73,9 +80,9 @@ async function defaultRegistryLookup(
 
 /**
  * Can this caller create or retarget a brand at `domain`?
- * Platform admins always may. Everyone else is blocked when the host is in
- * the VNOC portfolio, already stored as a network brand, or the registry
- * cannot be reached.
+ * Platform admins and VNOC team members (`isAdmin`) always may. Everyone else
+ * is blocked for referrals.com, VNOC portfolio hosts, local network brands,
+ * or when the registry cannot be reached.
  */
 export async function memberMayClaimBrandDomain(
   opts: {
@@ -92,6 +99,14 @@ export async function memberMayClaimBrandDomain(
 
   const domain = normalizeDomain(opts.domain);
   if (!domain) return { ok: true };
+
+  if (isPlatformNetworkHost(domain)) {
+    return {
+      ok: false,
+      code: VNOC_BRAND_RESERVED_CODE,
+      message: VNOC_BRAND_RESERVED_MESSAGE,
+    };
+  }
 
   const localExists = deps?.localVnocExists ?? defaultLocalVnocExists;
   if (await localExists(domain, opts.excludeBrandId)) {
@@ -116,12 +131,22 @@ export async function memberMayClaimBrandDomain(
   return { ok: true };
 }
 
+/** Platform admin (`is_admin`) or VNOC team (`is_team`) may claim network domains. */
+export async function memberIdMayClaimVnocBrand(memberId: number): Promise<boolean> {
+  if (!Number.isFinite(memberId)) return false;
+  const row = await prisma.members.findUnique({
+    where: { id: memberId },
+    select: { is_admin: true, is_team: true },
+  });
+  return row?.is_admin === true || row?.is_team === true;
+}
+
 export async function resolveCallerIsAdmin(opts: {
   memberId: number;
   isAdminFromSession?: boolean;
 }): Promise<boolean> {
   if (opts.isAdminFromSession) return true;
-  return memberIdIsPlatformAdmin(opts.memberId);
+  return memberIdMayClaimVnocBrand(opts.memberId);
 }
 
 /** 403 JSON for dashboard routes and REST v1. */

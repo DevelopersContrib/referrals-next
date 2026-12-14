@@ -8,6 +8,7 @@ import { join } from "path";
 import {
   VNOC_BRAND_RESERVED_CODE,
   domainClaimKeys,
+  isPlatformNetworkHost,
   memberMayClaimBrandDomain,
 } from "../src/lib/vnoc-brand-claim";
 
@@ -68,6 +69,19 @@ async function main() {
   if (!adminOk.ok) fail("admins must still be able to add network brands");
   pass("admins can add network brands");
 
+  if (!isPlatformNetworkHost("www.referrals.com")) {
+    fail("referrals.com must be treated as a platform network host");
+  }
+  const referralsBlocked = await memberMayClaimBrandDomain(
+    { domain: "referrals.com", isAdmin: false },
+    {
+      registryLookup: async () => ({ matched: false }),
+      localVnocExists: async () => false,
+    },
+  );
+  if (referralsBlocked.ok) fail("external members must not add referrals.com");
+  pass("external members cannot add referrals.com");
+
   const guarded = [
     "src/app/api/brands/route.ts",
     "src/app/api/v1/brands/route.ts",
@@ -89,6 +103,12 @@ async function main() {
     fail("vnoc analysis runner must not stamp in_vnoc for non-admins");
   }
   pass("vnoc runner stamps network brands for admins only");
+
+  const claimSrc = readRepoFile("src/lib/vnoc-brand-claim.ts");
+  if (!claimSrc.includes("is_team")) {
+    fail("VNOC claim must allow team members as well as admins");
+  }
+  pass("VNOC claim allows is_admin or is_team");
 
   const adminCreate = readRepoFile("src/app/api/admin/brands/route.ts");
   if (adminCreate.includes("vnocBrandClaimGuard")) {

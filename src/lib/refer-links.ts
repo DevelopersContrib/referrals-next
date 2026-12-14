@@ -92,20 +92,23 @@ export function isVnocAffiliateTracker(url: string): boolean {
 }
 
 /**
- * Build the outbound href for a brand's website on public pages.
+ * Build the outbound href for a brand's website on public and dashboard pages.
  *
  * VNOC / network brands (in_vnoc or vnoc_id set) route through the refer link
  * so clicks are attributed. Non-network brands keep the bare URL because the
  * owner registered the brand themselves — refer attribution is irrelevant.
+ *
+ * Always returns a string (falling back to "" when neither url nor domain is
+ * present) so callers never need to add divergent ?? fallbacks.
  */
 export function outboundBrandHref(brand: {
   url?: string | null;
   domain?: string | null;
   in_vnoc?: boolean | null;
   vnoc_id?: number | null;
-}): string | null {
+}): string {
   const raw = (brand.url || brand.domain || "").trim();
-  if (!raw) return null;
+  if (!raw) return "";
 
   const dest = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
   const isNetwork = Boolean(brand.in_vnoc) || brand.vnoc_id != null;

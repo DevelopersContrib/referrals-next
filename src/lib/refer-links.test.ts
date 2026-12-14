@@ -120,8 +120,7 @@ describe("outboundBrandHref", () => {
       in_vnoc: true,
       vnoc_id: 16537,
     });
-    expect(href).not.toBeNull();
-    expect(isReferLink(href!)).toBe(true);
+    expect(isReferLink(href)).toBe(true);
     expect(href).toContain("/go?ref=mortgagerefi.com");
     expect(href).toContain("url=");
   });
@@ -133,8 +132,7 @@ describe("outboundBrandHref", () => {
       in_vnoc: false,
       vnoc_id: 20599,
     });
-    expect(href).not.toBeNull();
-    expect(isReferLink(href!)).toBe(true);
+    expect(isReferLink(href)).toBe(true);
   });
 
   it("returns bare URL for non-VNOC brands", () => {
@@ -145,12 +143,32 @@ describe("outboundBrandHref", () => {
       vnoc_id: null,
     });
     expect(href).toBe("https://mybusiness.com");
-    expect(isReferLink(href!)).toBe(false);
+    expect(isReferLink(href)).toBe(false);
   });
 
-  it("returns null when brand has no URL or domain", () => {
-    expect(outboundBrandHref({ url: null, domain: null })).toBeNull();
-    expect(outboundBrandHref({ url: "", domain: "" })).toBeNull();
+  it("falls back to domain when url is missing", () => {
+    expect(
+      outboundBrandHref({
+        url: null,
+        domain: "mybusiness.com",
+        in_vnoc: false,
+        vnoc_id: null,
+      }),
+    ).toBe("https://mybusiness.com");
+    expect(
+      outboundBrandHref({
+        url: "",
+        domain: "mortgagerefi.com",
+        in_vnoc: true,
+        vnoc_id: 16537,
+      }),
+    ).toContain("/go?ref=mortgagerefi.com&url=https%3A%2F%2Fmortgagerefi.com");
+  });
+
+  it("returns empty string when brand has no URL or domain", () => {
+    expect(outboundBrandHref({ url: null, domain: null })).toBe("");
+    expect(outboundBrandHref({ url: "", domain: "" })).toBe("");
+    expect(outboundBrandHref({ url: "   ", domain: "   " })).toBe("");
   });
 
   it("prepends https:// when missing from bare domain", () => {
@@ -170,6 +188,6 @@ describe("outboundBrandHref", () => {
       in_vnoc: true,
       vnoc_id: 16537,
     });
-    expect(isVnocAffiliateTracker(href!)).toBe(false);
+    expect(isVnocAffiliateTracker(href)).toBe(false);
   });
 });

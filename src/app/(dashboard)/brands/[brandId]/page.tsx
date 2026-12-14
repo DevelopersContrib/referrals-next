@@ -108,7 +108,7 @@ export default async function BrandDashboardPage({ params }: PageProps) {
               {brand.domain} Dashboard
             </h1>
             <a
-              href={outboundBrandHref(brand) ?? brand.url}
+              href={outboundBrandHref(brand)}
               target="_blank"
               rel="noopener noreferrer"
               className="flex min-w-0 items-center gap-1 text-sm text-white/70 hover:text-white"

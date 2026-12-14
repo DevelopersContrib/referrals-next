@@ -11,6 +11,7 @@
  *   pnpm tsx scripts/add-mortgage-brands.ts            # dry-run
  *   pnpm tsx scripts/add-mortgage-brands.ts --apply     # write to DB
  */
+import { slugifyDomain } from "../src/lib/brand-slug";
 import { findVnocOwnerMemberId } from "../src/lib/network-campaign";
 import { prisma } from "../src/lib/prisma";
 import { lookupVnocExternalApi } from "../src/lib/vnoc-external-api";
@@ -53,7 +54,7 @@ async function main() {
     }
 
     const { vnocDomainId: vnocId } = await lookupVnocExternalApi(domain);
-    const slug = domain.replace(/\./g, "-");
+    const slug = slugifyDomain(domain);
 
     if (existing && existing.vnoc_id == null) {
       if (dryRun) {

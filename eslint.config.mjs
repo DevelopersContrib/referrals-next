@@ -11,6 +11,7 @@ const eslintConfig = defineConfig([
     plugins: { local: localPlugin },
     rules: {
       "local/no-duplicate-vnoc-helpers": "error",
+      "local/no-inline-domain-slug": "error",
       "local/prisma-require-orderby": "error",
     },
   },

@@ -116,8 +116,26 @@ export async function getSubscription(subscriptionId: string) {
     }
   );
 
-  return response.json();
+  if (response.status === 404) {
+    return { _notFound: true as const } as PayPalSubscriptionResponse;
+  }
+
+  return response.json() as Promise<PayPalSubscriptionResponse>;
 }
+
+export type PayPalSubscriptionResponse = {
+  _notFound?: true;
+  id?: string;
+  status?: string;
+  plan_id?: string;
+  billing_info?: {
+    last_payment?: {
+      amount?: { value?: string; currency_code?: string };
+      time?: string;
+    };
+  };
+  [key: string]: unknown;
+};
 
 export async function getBillingPlan(planId: string) {
   const response = await paypalFetch(

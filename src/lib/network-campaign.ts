@@ -106,7 +106,7 @@ async function findVnocBrand(domain: string): Promise<VnocBrandRow | null> {
  * Find the member_id used by existing VNOC brand rows — the platform owner
  * that owns network brands. Falls back to null if no VNOC brands exist yet.
  */
-async function findVnocOwnerMemberId(): Promise<number | null> {
+export async function findVnocOwnerMemberId(): Promise<number | null> {
   const row = await prisma.member_urls.findFirst({
     where: { NOT: { vnoc_id: null }, in_vnoc: true },
     orderBy: { date_added: "asc" },

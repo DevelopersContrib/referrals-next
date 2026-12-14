@@ -10,6 +10,7 @@ const eslintConfig = defineConfig([
     files: ["src/**/*.{ts,tsx}", "scripts/**/*.ts"],
     plugins: { local: localPlugin },
     rules: {
+      "local/no-duplicate-vnoc-helpers": "error",
       "local/prisma-require-orderby": "error",
     },
   },

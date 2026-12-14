@@ -49,9 +49,9 @@ export async function GET(req: NextRequest) {
 
     const shopName = normalizeShopifyShop(shop);
 
-    // Find a campaign integration to update, or get the member's first campaign
     const campaigns = await prisma.member_campaigns.findMany({
       where: { member_id: memberId },
+      orderBy: { id: "asc" },
       select: { id: true },
       take: 1,
     });

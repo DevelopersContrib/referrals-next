@@ -43,6 +43,7 @@ async function defaultLocalVnocExists(
       OR: [{ in_vnoc: true }, { vnoc_id: { not: null } }],
       ...(excludeBrandId ? { NOT: { id: excludeBrandId } } : {}),
     },
+    orderBy: { id: "asc" },
     select: { id: true },
   });
   return Boolean(row);

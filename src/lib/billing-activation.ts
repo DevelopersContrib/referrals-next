@@ -565,6 +565,7 @@ export async function syncPaypalAgreement(agreementId: string): Promise<{
         },
       ],
     },
+    orderBy: { id: "asc" },
     select: { id: true },
   });
 

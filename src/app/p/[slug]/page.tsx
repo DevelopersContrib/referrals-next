@@ -15,6 +15,7 @@ import { ReferralsSiteHeader } from "@/components/public/referrals-site-header";
 import { formatBrandName, formatCount } from "@/lib/format-brand";
 import { siteUrl } from "@/lib/site-url";
 import { shouldNoindexBrand } from "@/lib/seo-indexable-brands";
+import { outboundBrandHref } from "@/lib/refer-links";
 
 export async function generateMetadata({
   params,
@@ -83,12 +84,7 @@ export default async function PublicBrandPage({
     orderBy: { date_added: "desc" },
   });
 
-  const rawWebsite = (brand.url || brand.domain || "").trim();
-  const brandWebsite = rawWebsite
-    ? /^https?:\/\//i.test(rawWebsite)
-      ? rawWebsite
-      : `https://${rawWebsite}`
-    : null;
+  const brandWebsite = outboundBrandHref(brand);
 
   return (
     <div className="min-h-screen bg-gray-50">

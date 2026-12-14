@@ -1,5 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { normalizeDomain } from "@/lib/domain-brand";
+import {
+  lookupVnocExternalApi,
+  type VnocExternalLookup,
+} from "@/lib/vnoc-external-api";
 
 /**
  * Network campaign defaults.
@@ -73,7 +77,15 @@ function parseRewardAmount(raw: string | null | undefined): string {
   return m ? m[1] : NETWORK_DEFAULT_TOKEN_AMOUNT;
 }
 
-async function findVnocBrand(domain: string) {
+type VnocBrandRow = {
+  id: number;
+  domain: string;
+  member_id: number;
+  vnoc_id: number | null;
+  referral_campaign_id: number | null;
+};
+
+async function findVnocBrand(domain: string): Promise<VnocBrandRow | null> {
   return prisma.member_urls.findFirst({
     where: {
       NOT: { vnoc_id: null },
@@ -91,12 +103,77 @@ async function findVnocBrand(domain: string) {
 }
 
 /**
+ * Find the member_id used by existing VNOC brand rows — the platform owner
+ * that owns network brands. Falls back to null if no VNOC brands exist yet.
+ */
+async function findVnocOwnerMemberId(): Promise<number | null> {
+  const row = await prisma.member_urls.findFirst({
+    where: { NOT: { vnoc_id: null }, in_vnoc: true },
+    orderBy: { date_added: "asc" },
+    select: { member_id: true },
+  });
+  return row?.member_id ?? null;
+}
+
+/**
+ * When `findVnocBrand` returns nothing, check the VNOC external API and
+ * auto-create the `member_urls` row if the domain exists in the VNOC portfolio.
+ * Returns the newly created row, or null if VNOC doesn't have the domain.
+ */
+export async function findOrCreateVnocBrand(
+  domain: string,
+  brandName: string,
+  externalLookup: VnocExternalLookup = lookupVnocExternalApi,
+): Promise<VnocBrandRow | null> {
+  const existing = await findVnocBrand(domain);
+  if (existing) return existing;
+
+  const vnoc = await externalLookup(domain);
+  if (!vnoc.matched || vnoc.vnocDomainId == null) return null;
+
+  const ownerId = await findVnocOwnerMemberId();
+  if (ownerId == null) {
+    console.error("[network-campaign] No VNOC owner member_id found — cannot auto-create brand row");
+    return null;
+  }
+
+  // Re-check inside a narrow window: another request may have raced us.
+  const raceCheck = await findVnocBrand(domain);
+  if (raceCheck) return raceCheck;
+
+  const slug = domain.replace(/\./g, "-");
+  const row = await prisma.member_urls.create({
+    data: {
+      url: `https://${domain}`,
+      domain,
+      slug,
+      member_id: ownerId,
+      vnoc_id: vnoc.vnocDomainId,
+      in_vnoc: true,
+      description: vnoc.description ?? null,
+    },
+  });
+
+  return {
+    id: row.id,
+    domain: row.domain,
+    member_id: row.member_id,
+    vnoc_id: row.vnoc_id,
+    referral_campaign_id: row.referral_campaign_id,
+  };
+}
+
+/**
  * Idempotent: create one primary public campaign for a VNOC brand, or return
  * the existing primary. Concurrent callers collapse to a single campaign via
  * conditional update on referral_campaign_id IS NULL.
+ *
+ * When no local brand row exists, calls the VNOC external API and auto-creates
+ * the row if the domain is confirmed in the VNOC portfolio.
  */
 export async function createNetworkCampaign(
   input: CreateNetworkCampaignInput,
+  deps?: { externalLookup?: VnocExternalLookup },
 ): Promise<CreateNetworkCampaignResult> {
   const domain = normalizeDomain(input.domain || "");
   const brandName = String(input.brand || "").trim().slice(0, 120);
@@ -112,7 +189,7 @@ export async function createNetworkCampaign(
     return { ok: false, reason: "validation", error: "offer is required" };
   }
 
-  const brand = await findVnocBrand(domain);
+  const brand = await findOrCreateVnocBrand(domain, brandName, deps?.externalLookup);
   if (!brand || brand.vnoc_id == null) {
     return { ok: false, found: false, reason: "no VNOC brand", domain };
   }

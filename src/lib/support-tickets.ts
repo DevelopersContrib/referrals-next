@@ -685,6 +685,7 @@ export async function scanPanelTicketsForSpam(ids?: unknown) {
         select: { body: true },
       },
     },
+    orderBy: { id: "asc" },
     take: 500,
   });
 

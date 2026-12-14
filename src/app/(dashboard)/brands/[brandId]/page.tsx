@@ -22,6 +22,7 @@ import {
   SettingsIcon,
   ExternalLinkIcon,
 } from "lucide-react";
+import { outboundBrandHref } from "@/lib/refer-links";
 
 export const metadata: Metadata = {
   title: "Brand dashboard",
@@ -107,7 +108,7 @@ export default async function BrandDashboardPage({ params }: PageProps) {
               {brand.domain} Dashboard
             </h1>
             <a
-              href={brand.url}
+              href={outboundBrandHref(brand)}
               target="_blank"
               rel="noopener noreferrer"
               className="flex min-w-0 items-center gap-1 text-sm text-white/70 hover:text-white"

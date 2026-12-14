@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { GiftIcon, LockIcon, SparklesIcon } from "lucide-react";
 import { BrandLogo } from "@/components/brands/brand-logo";
+import { slugifyDomain } from "@/lib/brand-slug";
 
 type Props = {
   domain: string;
@@ -63,7 +64,7 @@ export function WhiteLabelPreview({ domain, logoUrl, color, unlocked }: Props) {
             <span className="size-2.5 rounded-full bg-green-300" />
           </span>
           <span className="min-w-0 flex-1 truncate rounded-md bg-gray-100 px-2 py-1 text-[11px] text-gray-500">
-            referrals.com/p/{domain.replace(/\./g, "-")}/campaign
+            referrals.com/p/{slugifyDomain(domain)}/campaign
           </span>
         </div>
 

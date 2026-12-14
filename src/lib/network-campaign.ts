@@ -1,6 +1,10 @@
 import { prisma } from "@/lib/prisma";
+import { slugifyDomain } from "@/lib/brand-slug";
 import { normalizeDomain } from "@/lib/domain-brand";
-import { newBrandVerifyFields } from "@/lib/domain-verify";
+import {
+  lookupVnocExternalApi,
+  type VnocExternalLookup,
+} from "@/lib/vnoc-external-api";
 
 /**
  * Network campaign defaults.
@@ -82,17 +86,6 @@ type VnocBrandRow = {
   referral_campaign_id: number | null;
 };
 
-type BrandDb = {
-  member_urls: {
-    findFirst: (args: {
-      where: unknown;
-      orderBy?: unknown;
-      select?: unknown;
-    }) => Promise<VnocBrandRow | { member_id: number } | null>;
-    create: (args: { data: Record<string, unknown> }) => Promise<VnocBrandRow>;
-  };
-};
-
 const VNOC_BRAND_SELECT = {
   id: true,
   domain: true,
@@ -101,102 +94,127 @@ const VNOC_BRAND_SELECT = {
   referral_campaign_id: true,
 } as const;
 
-async function findVnocBrand(
-  db: BrandDb,
-  domain: string,
-): Promise<VnocBrandRow | null> {
-  const row = await db.member_urls.findFirst({
+function isUniqueConstraintError(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "code" in err &&
+    (err as { code?: unknown }).code === "P2002"
+  );
+}
+
+async function findVnocBrand(domain: string): Promise<VnocBrandRow | null> {
+  return prisma.member_urls.findFirst({
     where: {
       NOT: { vnoc_id: null },
       OR: [{ domain }, { domain: `www.${domain}` }],
     },
-    orderBy: { date_added: "desc" },
+    orderBy: { id: "asc" },
     select: VNOC_BRAND_SELECT,
   });
-  return (row as VnocBrandRow | null) ?? null;
 }
-
-/** Same account that already owns imported VNOC brands. */
-async function findVnocOwnerMemberId(db: BrandDb): Promise<number | null> {
-  const row = await db.member_urls.findFirst({
-    where: { NOT: { vnoc_id: null } },
-    orderBy: { id: "asc" },
-    select: { member_id: true },
-  });
-  return row && "member_id" in row ? row.member_id : null;
-}
-
-function positiveInt(value: unknown): number | null {
-  const n = typeof value === "number" ? value : Number(value);
-  return Number.isInteger(n) && n > 0 ? n : null;
-}
-
-/** Pull a VNOC domain id out of GET /api/v1/mcp/domains/truth. */
-export function vnocDomainIdFromTruth(body: unknown): number | null {
-  if (!body || typeof body !== "object") return null;
-  const o = body as Record<string, unknown>;
-  const registry =
-    o.registry && typeof o.registry === "object"
-      ? (o.registry as Record<string, unknown>)
-      : null;
-  const found = registry?.found;
-  if (found === false) return null;
-  return (
-    positiveInt(o.domain_id) ??
-    positiveInt(o.domainId) ??
-    positiveInt(registry?.domain_id) ??
-    positiveInt(registry?.domainId) ??
-    positiveInt(registry?.DomainId) ??
-    null
-  );
-}
-
-const VNOC_TRUTH_TIMEOUT_MS = 8_000;
 
 /**
- * GET {VNOC_API_URL}/api/v1/mcp/domains/truth?domain= with x-api-key.
- * Returns null when the domain is not in VNOC or the API cannot be reached.
+ * Find the member_id used by existing VNOC brand rows — the platform owner
+ * that owns network brands. Falls back to null if no VNOC brands exist yet.
  */
-export async function lookupVnocDomainIdFromApi(
-  domain: string,
-  fetchImpl: typeof fetch = fetch,
-): Promise<number | null> {
-  const base = (process.env.VNOC_API_URL || "").replace(/\/$/, "");
-  const key = (
-    process.env.VNOC_EXTERNAL_API_KEY ||
-    process.env.VNOC_API_KEY ||
-    ""
-  ).trim();
-  if (!base || !key) return null;
-
-  try {
-    const res = await fetchImpl(
-      `${base}/api/v1/mcp/domains/truth?domain=${encodeURIComponent(domain)}`,
-      {
-        headers: { "x-api-key": key },
-        signal: AbortSignal.timeout(VNOC_TRUTH_TIMEOUT_MS),
-      },
-    );
-    if (!res.ok) return null;
-    const body = (await res.json()) as unknown;
-    return vnocDomainIdFromTruth(body);
-  } catch {
-    return null;
-  }
+export async function findVnocOwnerMemberId(): Promise<number | null> {
+  const row = await prisma.member_urls.findFirst({
+    where: { NOT: { vnoc_id: null }, in_vnoc: true },
+    orderBy: { date_added: "asc" },
+    select: { member_id: true },
+  });
+  return row?.member_id ?? null;
 }
 
-export type CreateNetworkCampaignDeps = {
-  vnocTruthLookup?: (domain: string) => Promise<number | null>;
-};
+/**
+ * When `findVnocBrand` returns nothing, check the VNOC external API and
+ * auto-create the `member_urls` row if the domain exists in the VNOC portfolio.
+ *
+ * Race-safe both when a DB unique index enforces uniqueness (catches P2002 and
+ * refetches) and under the current schema without a unique index on
+ * `member_urls.domain` (lowest-id row wins; duplicate orphan is deleted).
+ */
+export async function findOrCreateVnocBrand(
+  domain: string,
+  brandName: string,
+  externalLookup: VnocExternalLookup = lookupVnocExternalApi,
+): Promise<VnocBrandRow | null> {
+  const existing = await findVnocBrand(domain);
+  if (existing) return existing;
+
+  const vnoc = await externalLookup(domain);
+  if (!vnoc.matched || vnoc.vnocDomainId == null) return null;
+
+  const ownerId = await findVnocOwnerMemberId();
+  if (ownerId == null) {
+    console.error("[network-campaign] No VNOC owner member_id found — cannot auto-create brand row");
+    return null;
+  }
+
+  const raceCheck = await findVnocBrand(domain);
+  if (raceCheck) return raceCheck;
+
+  const slug = slugifyDomain(domain);
+  let row: VnocBrandRow;
+  try {
+    const created = await prisma.member_urls.create({
+      data: {
+        url: `https://${domain}`,
+        domain,
+        slug,
+        member_id: ownerId,
+        vnoc_id: vnoc.vnocDomainId,
+        in_vnoc: true,
+        description: vnoc.description ?? null,
+      },
+    });
+    row = {
+      id: created.id,
+      domain: created.domain,
+      member_id: created.member_id,
+      vnoc_id: created.vnoc_id,
+      referral_campaign_id: created.referral_campaign_id,
+    };
+  } catch (err) {
+    if (isUniqueConstraintError(err)) {
+      return findVnocBrand(domain);
+    }
+    throw err;
+  }
+
+  // Without a DB unique index on member_urls.domain, two concurrent creates
+  // can both succeed. Keep the oldest (lowest id) row and delete our orphan.
+  const older = await prisma.member_urls.findFirst({
+    where: {
+      NOT: { vnoc_id: null },
+      OR: [{ domain }, { domain: `www.${domain}` }],
+      id: { lt: row.id },
+    },
+    orderBy: { id: "asc" },
+    select: VNOC_BRAND_SELECT,
+  });
+  if (older) {
+    await prisma.member_urls.deleteMany({
+      where: { id: row.id, referral_campaign_id: null },
+    });
+    return older;
+  }
+
+  return row;
+}
 
 /**
  * Idempotent: create one primary public campaign for a VNOC brand, or return
  * the existing primary. Concurrent callers collapse to a single campaign via
  * conditional update on referral_campaign_id IS NULL.
+ *
+ * When no local brand row exists, calls the VNOC external API and auto-creates
+ * the row if the domain is confirmed in the VNOC portfolio.
  */
 export async function createNetworkCampaign(
   input: CreateNetworkCampaignInput,
-  deps?: CreateNetworkCampaignDeps,
+  deps?: { externalLookup?: VnocExternalLookup },
 ): Promise<CreateNetworkCampaignResult> {
   const domain = normalizeDomain(input.domain || "");
   const brandName = String(input.brand || "").trim().slice(0, 120);
@@ -212,18 +230,12 @@ export async function createNetworkCampaign(
     return { ok: false, reason: "validation", error: "offer is required" };
   }
 
-  let brand = await findVnocBrand(prisma as unknown as BrandDb, domain);
-  let remoteVnocId: number | null = brand?.vnoc_id ?? null;
-
+  const brand = await findOrCreateVnocBrand(domain, brandName, deps?.externalLookup);
   if (!brand || brand.vnoc_id == null) {
-    const lookup = deps?.vnocTruthLookup ?? lookupVnocDomainIdFromApi;
-    remoteVnocId = await lookup(domain);
-    if (remoteVnocId == null) {
-      return { ok: false, found: false, reason: "no VNOC brand", domain };
-    }
+    return { ok: false, found: false, reason: "no VNOC brand", domain };
   }
 
-  if (brand?.referral_campaign_id) {
+  if (brand.referral_campaign_id) {
     return {
       ok: true,
       created: false,
@@ -239,44 +251,18 @@ export async function createNetworkCampaign(
   const campaignName = `${brandName} referrals`.slice(0, 200);
 
   const result = await prisma.$transaction(async (tx) => {
-    const db = tx as unknown as BrandDb;
-    // Re-check inside the transaction so a concurrent POST does not insert twice.
-    let fresh = await findVnocBrand(db, domain);
-
-    if (!fresh || fresh.vnoc_id == null) {
-      const ownerId = await findVnocOwnerMemberId(db);
-      if (ownerId == null || remoteVnocId == null) {
-        return { kind: "missing" as const };
-      }
-      fresh = await findVnocBrand(db, domain);
-      if (!fresh || fresh.vnoc_id == null) {
-        const created = await db.member_urls.create({
-          data: {
-            url: `https://${domain}`,
-            domain,
-            member_id: ownerId,
-            vnoc_id: remoteVnocId,
-            in_vnoc: true,
-            description: brandName,
-            date_added: new Date(),
-            ...newBrandVerifyFields(true),
-          },
-        });
-        fresh = {
-          id: created.id,
-          domain: created.domain,
-          member_id: created.member_id,
-          vnoc_id: created.vnoc_id,
-          referral_campaign_id: created.referral_campaign_id,
-        };
-      }
+    // Re-read inside the transaction for races.
+    const fresh = await tx.member_urls.findUnique({
+      where: { id: brand.id },
+      select: { id: true, member_id: true, referral_campaign_id: true },
+    });
+    if (!fresh) {
+      return { kind: "missing" as const };
     }
-
     if (fresh.referral_campaign_id) {
       return {
         kind: "existing" as const,
         campaignId: fresh.referral_campaign_id,
-        brandId: fresh.id,
       };
     }
 
@@ -335,11 +321,10 @@ export async function createNetworkCampaign(
       return {
         kind: "existing" as const,
         campaignId: winner?.referral_campaign_id ?? campaign.id,
-        brandId: fresh.id,
       };
     }
 
-    return { kind: "created" as const, campaignId: campaign.id, brandId: fresh.id };
+    return { kind: "created" as const, campaignId: campaign.id };
   });
 
   if (result.kind === "missing") {
@@ -353,6 +338,6 @@ export async function createNetworkCampaign(
     brand: brandName,
     campaign_id: result.campaignId,
     referral_link_format: networkReferralLinkFormat(domain),
-    brand_id: result.brandId,
+    brand_id: brand.id,
   };
 }

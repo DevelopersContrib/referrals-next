@@ -19,6 +19,7 @@ async function main() {
   });
   const free = await prisma.members.findFirst({
     where: { OR: [{ plan_id: null }, { plan_id: { lte: 1 } }, { plan_expiry: null }] },
+    orderBy: { id: "desc" },
     select: { id: true },
   });
   if (paid) console.log("paid entitlement", await getMemberEntitlement(paid.id));

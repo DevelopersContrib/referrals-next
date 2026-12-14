@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { createSubscription } from "@/lib/paypal";
 import { resolvePaypalPlanId } from "@/lib/billing-paypal-plan";
+import { isPaypalPlanLive } from "@/lib/billing-plan-cache";
 import {
   logCheckoutEvent,
   newCheckoutAttemptId,
@@ -164,6 +165,29 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: "Failed to create PayPal billing plan" },
         { status: 500 }
+      );
+    }
+
+    const envGated =
+      (plan.id === BRAND_YEARLY_PLAN_ID && getAnnualBrandPaypalPlanId() === paypalPlanId) ||
+      (plan.id === BRAND_MONTHLY_PLAN_ID && getBrandIntroPaypalPlanId() === paypalPlanId);
+    if (envGated && !(await isPaypalPlanLive(paypalPlanId))) {
+      await logCheckoutEvent({
+        attemptId,
+        memberId,
+        planId: plan.id,
+        brandId,
+        eventName: "server_error",
+        checkoutMode: "redirect",
+        errorCode: "PAYPAL_PLAN_NOT_FOUND",
+        errorMessage: "Configured PayPal plan is no longer available",
+      });
+      return NextResponse.json(
+        {
+          error: "This plan is temporarily unavailable. Please choose another plan or try again later.",
+          code: "PAYPAL_PLAN_NOT_FOUND",
+        },
+        { status: 503 },
       );
     }
 

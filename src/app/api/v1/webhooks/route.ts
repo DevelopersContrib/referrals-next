@@ -26,6 +26,7 @@ export async function GET(req: NextRequest) {
     const [webhooks, total] = await Promise.all([
       prisma.member_zapier.findMany({
         where: { member_id: memberId },
+        orderBy: { id: "desc" },
         skip,
         take: limit,
       }),

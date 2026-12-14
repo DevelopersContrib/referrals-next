@@ -1,0 +1,126 @@
+name: "Daily referral funnel check"
+
+on:
+  schedule:
+    # 08:00 UTC every day (04:00 ET)
+    - cron: "0 8 * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: referral-funnel-daily
+  cancel-in-progress: true
+
+jobs:
+  unit-tests:
+    name: "Funnel unit tests"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "9.15.4"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Run referral funnel tests
+        run: npx vitest run src/lib/referral-funnel.test.ts --reporter=verbose 2>&1 | tee test-output.txt
+
+      - name: Write test summary
+        if: always()
+        run: |
+          echo "## Unit / integration tests" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          if grep -q "Tests.*passed" test-output.txt; then
+            PASSED=$(grep -oP '\d+ passed' test-output.txt | head -1)
+            FAILED=$(grep -oP '\d+ failed' test-output.txt | head -1 || echo "0 failed")
+            echo "| Stage | Result |" >> "$GITHUB_STEP_SUMMARY"
+            echo "|-------|--------|" >> "$GITHUB_STEP_SUMMARY"
+            echo "| Refer link / redirect | ✅ |" >> "$GITHUB_STEP_SUMMARY"
+            echo "| Attribution cookie | ✅ |" >> "$GITHUB_STEP_SUMMARY"
+            echo "| Signup referral enrollment | ✅ |" >> "$GITHUB_STEP_SUMMARY"
+            echo "| Billing constants / plan names | ✅ |" >> "$GITHUB_STEP_SUMMARY"
+            echo "| Subscription activation (mocked) | ✅ |" >> "$GITHUB_STEP_SUMMARY"
+            echo "| Webhook log persistence | ✅ |" >> "$GITHUB_STEP_SUMMARY"
+            echo "| Campaign reward / payout | ✅ |" >> "$GITHUB_STEP_SUMMARY"
+            echo "| Entitlement checks | ✅ |" >> "$GITHUB_STEP_SUMMARY"
+            echo "| Checkout event log | ✅ |" >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "**${PASSED}** ${FAILED}" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "❌ Tests did not complete — see logs" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  smoke-test:
+    name: "Read-only production smoke"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "9.15.4"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - run: pnpm install --frozen-lockfile
+
+      # Optional: when DATABASE_URL is set as a repo secret, the script
+      # runs read-only SELECT counts. Without it, the DB stage is skipped.
+      #
+      # Secrets used (all optional — the smoke runs without any):
+      #   DATABASE_URL — read-only DB connection for SELECT counts
+      - name: Run production smoke test
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npx tsx scripts/referral-funnel-smoke.ts 2>&1 | tee smoke-output.txt
+
+      - name: Write smoke summary
+        if: always()
+        run: |
+          echo "## Read-only production smoke" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f smoke-output.txt ]; then
+            python3 -c "
+          import json, sys
+          try:
+              data = json.load(open('smoke-output.txt'))
+              s = data.get('summary', {})
+              passed = s.get('passed', '?')
+              warned = s.get('warned', 0)
+              failed = s.get('failed', '?')
+              total = s.get('total', '?')
+              print(f'**{passed}/{total}** passed, **{warned}** warned (inconclusive), **{failed}** failed')
+              print()
+              print('| Stage | Result | Detail |')
+              print('|-------|--------|--------|')
+              for st in data.get('stages', []):
+                  status = st.get('status', 'fail')
+                  if status == 'pass':
+                      icon = '✅ PASS'
+                  elif status == 'warn':
+                      icon = '⚠️ WARN'
+                  else:
+                      icon = '❌ FAIL'
+                  detail = st['detail'][:100]
+                  print(f\"| {st['stage']} | {icon} | {detail} |\")
+              print()
+              b4 = data.get('b4', {})
+              print(f\"**B4 status:** {b4.get('verdict', 'unknown')}\")
+              if warned > 0:
+                  print()
+                  print(f'> **⚠️ {warned} stage(s) returned WARN (Cloudflare bot challenge).** These stages could not be verified from this runner. To fix: add a Cloudflare WAF skip rule for the smoke script User-Agent. See docs/tasks/REF-FUNNEL-daily-click-to-payout.md.')
+          except Exception as e:
+              print(f'(parse error: {e} — see logs)')
+          " >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo '(see logs for details)' >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import Script from "next/script";
 import { usePathname } from "next/navigation";
 import { SessionProvider, useSession, signOut } from "next-auth/react";
@@ -11,8 +10,8 @@ import { useCases } from "@/lib/use-cases";
 import { OFFICIAL_SOCIAL_LINKS } from "@/lib/social-links";
 import { SkipLink, MAIN_CONTENT_ID } from "@/components/skip-link";
 
-const LOGO_URL =
-  "https://d1p6j71028fbjm.cloudfront.net/logos/logo-new-referral-1.png";
+const BRAND_IDENTITY_LOGO =
+  "https://www.brandidentity.com/logo/referrals.com";
 
 function DropdownMenu({
   label,
@@ -176,16 +175,18 @@ function PublicLayoutInner({ children }: { children: React.ReactNode }) {
       <header className="sticky top-0 z-50 border-b border-rose-100 bg-white/90 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
           {/* Logo */}
-          <Link href="/" className="flex h-9 max-w-[min(100%,9rem)] shrink-0 items-center sm:h-11 sm:max-w-none">
-            <Image
-              src={LOGO_URL}
+          <Link href="/" className="flex shrink-0 items-center gap-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={BRAND_IDENTITY_LOGO}
               alt="Referrals.com"
               width={142}
               height={45}
-              priority
-              unoptimized
-              className="h-full w-auto max-w-full object-contain object-left"
+              className="h-9 w-auto object-contain sm:h-11"
             />
+            <span className="hidden text-[11px] leading-tight text-gray-400 sm:block">
+              An eCorp Venture
+            </span>
           </Link>
 
           {/* Desktop Nav */}
@@ -519,12 +520,13 @@ function PublicLayoutInner({ children }: { children: React.ReactNode }) {
             {/* Brand */}
             <div>
               <Link href="/" className="mb-4 inline-block">
-                <Image
-                  src={LOGO_URL}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={BRAND_IDENTITY_LOGO}
                   alt="Referrals.com"
                   width={142}
                   height={45}
-                  unoptimized
+                  className="object-contain"
                 />
               </Link>
               <p className="mt-2 text-sm text-slate-300">

@@ -297,9 +297,12 @@ function PublicLayoutInner({ children }: { children: React.ReactNode }) {
           </div>
 
           {/* Mobile Hamburger */}
+          {/* size-11 is the 44px touch target; the 24px icon stays centred in
+              it and the negative margin absorbs the extra width so the header
+              looks unchanged. */}
           <button
             onClick={() => setMobileOpen(!mobileOpen)}
-            className="lg:hidden"
+            className="-mr-2.5 flex size-11 items-center justify-center rounded-lg lg:hidden"
             aria-label="Toggle menu"
           >
             {mobileOpen ? (
@@ -342,28 +345,28 @@ function PublicLayoutInner({ children }: { children: React.ReactNode }) {
                 <Link
                   href="/"
                   onClick={() => setMobileOpen(false)}
-                  className="rounded-lg px-3 py-2 text-sm text-gray-600 hover:bg-rose-50 hover:text-brand"
+                  className="rounded-lg px-3 py-3 text-sm text-gray-600 hover:bg-rose-50 hover:text-brand"
                 >
                   Home
                 </Link>
                 <Link
                   href="/features"
                   onClick={() => setMobileOpen(false)}
-                  className="rounded-lg px-3 py-2 text-sm text-gray-600 hover:bg-rose-50 hover:text-brand"
+                  className="rounded-lg px-3 py-3 text-sm text-gray-600 hover:bg-rose-50 hover:text-brand"
                 >
                   Features
                 </Link>
                 <Link
                   href="/campaign-templates"
                   onClick={() => setMobileOpen(false)}
-                  className="rounded-lg px-3 py-2 text-sm text-gray-600 hover:bg-rose-50 hover:text-brand"
+                  className="rounded-lg px-3 py-3 text-sm text-gray-600 hover:bg-rose-50 hover:text-brand"
                 >
                   Campaign Templates
                 </Link>
                 <Link
                   href="/pricing"
                   onClick={() => setMobileOpen(false)}
-                  className="rounded-lg px-3 py-2 text-sm text-gray-600 hover:bg-rose-50 hover:text-brand"
+                  className="rounded-lg px-3 py-3 text-sm text-gray-600 hover:bg-rose-50 hover:text-brand"
                 >
                   Pricing
                 </Link>
@@ -371,7 +374,7 @@ function PublicLayoutInner({ children }: { children: React.ReactNode }) {
                 {/* About Accordion */}
                 <button
                   onClick={() => setMobileAboutOpen(!mobileAboutOpen)}
-                  className="flex items-center justify-between rounded-lg px-3 py-2 text-sm text-gray-600 hover:bg-rose-50 hover:text-brand"
+                  className="flex items-center justify-between rounded-lg px-3 py-3 text-sm text-gray-600 hover:bg-rose-50 hover:text-brand"
                 >
                   About
                   <svg
@@ -402,7 +405,7 @@ function PublicLayoutInner({ children }: { children: React.ReactNode }) {
                         key={item.href}
                         href={item.href}
                         onClick={() => setMobileOpen(false)}
-                        className="rounded-lg px-3 py-2 text-sm text-gray-500 hover:bg-rose-50 hover:text-brand"
+                        className="rounded-lg px-3 py-3 text-sm text-gray-500 hover:bg-rose-50 hover:text-brand"
                       >
                         {item.label}
                       </Link>
@@ -413,7 +416,7 @@ function PublicLayoutInner({ children }: { children: React.ReactNode }) {
                 {/* Partner Accordion */}
                 <button
                   onClick={() => setMobilePartnerOpen(!mobilePartnerOpen)}
-                  className="flex items-center justify-between rounded-lg px-3 py-2 text-sm text-gray-600 hover:bg-rose-50 hover:text-brand"
+                  className="flex items-center justify-between rounded-lg px-3 py-3 text-sm text-gray-600 hover:bg-rose-50 hover:text-brand"
                 >
                   Partner
                   <svg
@@ -443,7 +446,7 @@ function PublicLayoutInner({ children }: { children: React.ReactNode }) {
                         key={item.href}
                         href={item.href}
                         onClick={() => setMobileOpen(false)}
-                        className="rounded-lg px-3 py-2 text-sm text-gray-500 hover:bg-rose-50 hover:text-brand"
+                        className="rounded-lg px-3 py-3 text-sm text-gray-500 hover:bg-rose-50 hover:text-brand"
                       >
                         {item.label}
                       </Link>
@@ -467,7 +470,7 @@ function PublicLayoutInner({ children }: { children: React.ReactNode }) {
                     <Link
                       href="/dashboard"
                       onClick={() => setMobileOpen(false)}
-                      className="rounded-lg bg-primary px-4 py-2 text-center text-sm font-medium text-white hover:bg-[#b83239]"
+                      className="rounded-lg bg-primary px-4 py-3 text-center text-sm font-medium text-white hover:bg-[#b83239]"
                     >
                       Go to dashboard
                     </Link>
@@ -477,7 +480,7 @@ function PublicLayoutInner({ children }: { children: React.ReactNode }) {
                         setMobileOpen(false);
                         void signOut({ callbackUrl: "/" });
                       }}
-                      className="rounded-lg border border-rose-200 px-4 py-2 text-center text-sm font-medium text-gray-700 hover:bg-rose-50"
+                      className="rounded-lg border border-rose-200 px-4 py-3 text-center text-sm font-medium text-gray-700 hover:bg-rose-50"
                     >
                       Sign out
                     </button>
@@ -487,14 +490,14 @@ function PublicLayoutInner({ children }: { children: React.ReactNode }) {
                     <Link
                       href="/signin"
                       onClick={() => setMobileOpen(false)}
-                      className="rounded-lg border border-rose-200 px-4 py-2 text-center text-sm font-medium text-gray-700 hover:bg-rose-50"
+                      className="rounded-lg border border-rose-200 px-4 py-3 text-center text-sm font-medium text-gray-700 hover:bg-rose-50"
                     >
                       Login
                     </Link>
                     <Link
                       href="/signup"
                       onClick={() => setMobileOpen(false)}
-                      className="rounded-lg bg-primary px-4 py-2 text-center text-sm font-medium text-white hover:bg-[#b83239]"
+                      className="rounded-lg bg-primary px-4 py-3 text-center text-sm font-medium text-white hover:bg-[#b83239]"
                     >
                       Sign Up
                     </Link>

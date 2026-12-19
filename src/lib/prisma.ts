@@ -33,8 +33,8 @@ export function withPoolParams(raw: string): string {
   const q = withoutHash.indexOf("?");
   const base = q === -1 ? withoutHash : withoutHash.slice(0, q);
   const params = new URLSearchParams(q === -1 ? "" : withoutHash.slice(q + 1));
-  const limit = process.env.DATABASE_CONNECTION_LIMIT?.trim() || "1";
-  const poolTimeout = process.env.DATABASE_POOL_TIMEOUT?.trim() || "30";
+  const limit = process.env.DATABASE_CONNECTION_LIMIT?.trim() || "5";
+  const poolTimeout = process.env.DATABASE_POOL_TIMEOUT?.trim() || "10";
   params.set("connection_limit", limit);
   params.set("pool_timeout", poolTimeout);
   const query = params.toString();

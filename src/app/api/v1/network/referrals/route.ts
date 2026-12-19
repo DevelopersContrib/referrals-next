@@ -29,6 +29,14 @@ export async function GET(req: NextRequest) {
     const campaigns = await prisma.member_campaigns.findMany({
       where: { url_id: brand.id },
       orderBy: { date_added: "desc" },
+      select: {
+        id: true,
+        name: true,
+        publish: true,
+        reward_type: true,
+        num_visits: true,
+        num_signups: true,
+      },
     });
 
     const visits = campaigns.reduce((n, c) => n + (c.num_visits ?? 0), 0);

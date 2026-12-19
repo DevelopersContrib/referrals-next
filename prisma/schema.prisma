@@ -413,6 +413,8 @@ model member_campaigns {
   voting_end                   String?                     @db.VarChar(100)
   allow_countdown              Boolean?                    @default(false)
   countdown_end                String?                     @db.VarChar(100)
+
+  @@index([url_id, date_added], map: "idx_member_campaigns_url_date")
 }
 
 model member_keys {

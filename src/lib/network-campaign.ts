@@ -114,6 +114,60 @@ async function findVnocBrand(domain: string): Promise<VnocBrandRow | null> {
   });
 }
 
+/** Existing brand row for this domain that is not linked to VNOC yet. */
+async function findUnlinkedBrand(domain: string): Promise<VnocBrandRow | null> {
+  return prisma.member_urls.findFirst({
+    where: {
+      vnoc_id: null,
+      OR: [{ domain }, { domain: `www.${domain}` }],
+    },
+    orderBy: { id: "asc" },
+    select: VNOC_BRAND_SELECT,
+  });
+}
+
+function asVnocBrand(row: {
+  id: number;
+  domain: string;
+  member_id: number;
+  vnoc_id: number | null;
+  referral_campaign_id: number | null;
+}): VnocBrandRow {
+  return {
+    id: row.id,
+    domain: row.domain,
+    member_id: row.member_id,
+    vnoc_id: row.vnoc_id,
+    referral_campaign_id: row.referral_campaign_id,
+  };
+}
+
+/** Stamp the VNOC id onto the existing unlinked row. Does not insert a second row. */
+async function claimUnlinkedBrand(
+  domain: string,
+  vnocDomainId: number,
+): Promise<VnocBrandRow | null> {
+  const unlinked = await findUnlinkedBrand(domain);
+  if (!unlinked) return null;
+  try {
+    const claimed = await prisma.member_urls.updateMany({
+      where: { id: unlinked.id, vnoc_id: null },
+      data: { vnoc_id: vnocDomainId, in_vnoc: true },
+    });
+    if (claimed.count === 0) return findVnocBrand(domain);
+    const updated = await prisma.member_urls.findFirst({
+      where: { id: unlinked.id },
+      select: VNOC_BRAND_SELECT,
+    });
+    return updated ? asVnocBrand(updated) : findVnocBrand(domain);
+  } catch (err) {
+    if (isUniqueConstraintError(err)) {
+      return findVnocBrand(domain);
+    }
+    throw err;
+  }
+}
+
 /**
  * Find the member_id used by existing VNOC brand rows — the platform owner
  * that owns network brands. Falls back to null if no VNOC brands exist yet.
@@ -129,7 +183,8 @@ export async function findVnocOwnerMemberId(): Promise<number | null> {
 
 /**
  * When `findVnocBrand` returns nothing, check the VNOC external API and
- * auto-create the `member_urls` row if the domain exists in the VNOC portfolio.
+ * either claim an existing unlinked `member_urls` row or auto-create one
+ * if the domain exists in the VNOC portfolio.
  *
  * Race-safe via unique index `uniq_member_urls_vnoc_id`: a concurrent insert
  * of the same VNOC id raises P2002 and we refetch the winning row. No rows
@@ -146,6 +201,9 @@ export async function findOrCreateVnocBrand(
   const vnoc = await externalLookup(domain);
   if (!vnoc.matched || vnoc.vnocDomainId == null) return null;
 
+  const claimed = await claimUnlinkedBrand(domain, vnoc.vnocDomainId);
+  if (claimed) return claimed;
+
   const ownerId = await findVnocOwnerMemberId();
   if (ownerId == null) {
     console.error("[network-campaign] No VNOC owner member_id found — cannot auto-create brand row");
@@ -154,6 +212,9 @@ export async function findOrCreateVnocBrand(
 
   const raceCheck = await findVnocBrand(domain);
   if (raceCheck) return raceCheck;
+
+  const claimedAfterRace = await claimUnlinkedBrand(domain, vnoc.vnocDomainId);
+  if (claimedAfterRace) return claimedAfterRace;
 
   const slug = slugifyDomain(domain);
   try {
@@ -168,13 +229,7 @@ export async function findOrCreateVnocBrand(
         description: vnoc.description ?? null,
       },
     });
-    return {
-      id: created.id,
-      domain: created.domain,
-      member_id: created.member_id,
-      vnoc_id: created.vnoc_id,
-      referral_campaign_id: created.referral_campaign_id,
-    };
+    return asVnocBrand(created);
   } catch (err) {
     if (isUniqueConstraintError(err)) {
       return findVnocBrand(domain);

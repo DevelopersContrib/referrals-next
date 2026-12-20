@@ -101,6 +101,10 @@ const db = vi.hoisted(() => {
         const hasVnocIdNotNull = where.NOT && "vnoc_id" in where.NOT && where.NOT.vnoc_id === null;
         const hasOrDomains = Array.isArray(where.OR) && where.OR.length > 0;
 
+        if (typeof where.id === "number" && !hasOrDomains) {
+          return state.brands.find((b) => b.id === where.id) ?? null;
+        }
+
         // findVnocBrand / winner check: { NOT: { vnoc_id: null }, OR: [{ domain }...] }
         if (hasVnocIdNotNull && hasOrDomains) {
           const domains = where.OR.map((o: any) => o.domain);
@@ -124,12 +128,74 @@ const db = vi.hoisted(() => {
           return state.brands.find((b) => b.vnoc_id != null && b.in_vnoc) ?? null;
         }
 
+        // findUnlinkedBrand: { vnoc_id: null, OR: [{ domain }...] }
+        if (where.vnoc_id === null && hasOrDomains) {
+          const domains = where.OR.map((o: any) => o.domain);
+          const matches = state.brands.filter(
+            (b) => b.vnoc_id == null && domains.includes(b.domain),
+          );
+          if (args.orderBy?.id === "asc") {
+            matches.sort((a, b) => a.id - b.id);
+          }
+          return matches[0] ?? null;
+        }
+
         // OR-based domain lookup
         if (hasOrDomains) {
           const domains = where.OR.map((o: any) => o.domain);
           return state.brands.find((b) => domains.includes(b.domain)) ?? null;
         }
         return null;
+      },
+      updateMany: async ({
+        where,
+        data,
+      }: {
+        where: { id: number; vnoc_id: null };
+        data: { vnoc_id?: number | null; in_vnoc?: boolean };
+      }) => {
+        const brand = state.brands.find(
+          (b) => b.id === where.id && b.vnoc_id == null,
+        );
+        if (!brand) return { count: 0 };
+        if (
+          state.enforceUniqueVnocId &&
+          data.vnoc_id != null &&
+          state.brands.some((b) => b.id !== brand.id && b.vnoc_id === data.vnoc_id)
+        ) {
+          const err = Object.assign(
+            new Error("Unique constraint failed on the constraint: `uniq_member_urls_vnoc_id`"),
+            { code: "P2002" },
+          );
+          throw err;
+        }
+        if (data.vnoc_id !== undefined) brand.vnoc_id = data.vnoc_id;
+        if (data.in_vnoc !== undefined) brand.in_vnoc = data.in_vnoc;
+        return { count: 1 };
+      },
+      update: async ({
+        where,
+        data,
+      }: {
+        where: { id: number };
+        data: { vnoc_id?: number | null; in_vnoc?: boolean };
+      }) => {
+        const brand = state.brands.find((b) => b.id === where.id);
+        if (!brand) throw new Error("brand missing");
+        if (
+          state.enforceUniqueVnocId &&
+          data.vnoc_id != null &&
+          state.brands.some((b) => b.id !== brand.id && b.vnoc_id === data.vnoc_id)
+        ) {
+          const err = Object.assign(
+            new Error("Unique constraint failed on the constraint: `uniq_member_urls_vnoc_id`"),
+            { code: "P2002" },
+          );
+          throw err;
+        }
+        if (data.vnoc_id !== undefined) brand.vnoc_id = data.vnoc_id;
+        if (data.in_vnoc !== undefined) brand.in_vnoc = data.in_vnoc;
+        return brand;
       },
       create: async ({ data }: { data: any }) => {
         if (
@@ -558,6 +624,39 @@ describe("findOrCreateVnocBrand — concurrency", () => {
     } finally {
       db.prisma.member_urls.create = origCreate;
     }
+  });
+
+  it("claims an existing unlinked row instead of inserting a duplicate", async () => {
+    db.state.brands.push({
+      id: 37800,
+      url: "https://mortgagerefi.com",
+      domain: "mortgagerefi.com",
+      slug: "mortgagerefi-com",
+      member_id: 36,
+      vnoc_id: null,
+      in_vnoc: false,
+      referral_campaign_id: null,
+      description: null,
+    });
+
+    const row = await findOrCreateVnocBrand(
+      "mortgagerefi.com",
+      "MortgageRefi.com",
+      async () => ({
+        matched: true,
+        vnocDomainId: 982,
+        name: "MortgageRefi.com",
+        description: null,
+      }),
+    );
+
+    expect(row).not.toBeNull();
+    expect(row!.id).toBe(37800);
+    expect(row!.vnoc_id).toBe(982);
+    expect(
+      db.state.brands.filter((b) => b.domain === "mortgagerefi.com"),
+    ).toHaveLength(1);
+    expect(db.state.brands.find((b) => b.id === 37800)?.in_vnoc).toBe(true);
   });
 
   it("rethrows non-P2002 errors from member_urls.create", async () => {

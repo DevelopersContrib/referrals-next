@@ -25,7 +25,16 @@ const EMPTY: VnocExternalResult = {
   description: null,
 };
 
-const TIMEOUT_MS = 5000;
+const TIMEOUT_MS = 20000;
+
+function asDomainId(value: unknown): number | null {
+  if (typeof value === "number" && Number.isInteger(value) && value > 0) return value;
+  if (typeof value === "string" && /^\d+$/.test(value)) {
+    const n = Number(value);
+    return n > 0 ? n : null;
+  }
+  return null;
+}
 
 export async function lookupVnocExternalApi(domain: string): Promise<VnocExternalResult> {
   const baseUrl = process.env.VNOC_API_URL;
@@ -56,20 +65,32 @@ export async function lookupVnocExternalApi(domain: string): Promise<VnocExterna
     }
 
     const data = (await res.json()) as {
-      domain_id?: number;
-      DomainId?: number;
+      domain_id?: unknown;
+      DomainId?: unknown;
       name?: string;
       title?: string;
       description?: string;
+      registry?: {
+        found?: boolean;
+        domain_id?: unknown;
+        title?: string | null;
+        domain_record?: { domain_id?: unknown; title?: string | null };
+      };
     };
 
-    const domainId = data.domain_id ?? data.DomainId ?? null;
-    if (domainId == null || typeof domainId !== "number") return EMPTY;
+    if (data.registry?.found === false) return EMPTY;
+
+    const domainId =
+      asDomainId(data.domain_id) ??
+      asDomainId(data.DomainId) ??
+      asDomainId(data.registry?.domain_id) ??
+      asDomainId(data.registry?.domain_record?.domain_id);
+    if (domainId == null) return EMPTY;
 
     return {
       matched: true,
       vnocDomainId: domainId,
-      name: data.name ?? data.title ?? null,
+      name: data.name ?? data.title ?? data.registry?.title ?? data.registry?.domain_record?.title ?? null,
       description: data.description ?? null,
     };
   } catch (err) {

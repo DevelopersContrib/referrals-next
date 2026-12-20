@@ -57,6 +57,26 @@ describe("lookupVnocExternalApi", () => {
     });
   });
 
+  it("reads registry.domain_id from the live VNOC truth payload", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      return new Response(
+        JSON.stringify({
+          domain: "mortgagerefi.com",
+          registry: { found: true, domain_id: 16537, title: "MortgageRefi.com" },
+        }),
+        { status: 200 },
+      );
+    });
+
+    const res = await lookupVnocExternalApi("mortgagerefi.com");
+    expect(res).toEqual({
+      matched: true,
+      vnocDomainId: 16537,
+      name: "MortgageRefi.com",
+      description: null,
+    });
+  });
+
   it("aborts slow requests after timeout and returns not-matched", async () => {
     vi.useFakeTimers();
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -73,7 +93,7 @@ describe("lookupVnocExternalApi", () => {
     );
 
     const pending = lookupVnocExternalApi("slow.example");
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(20000);
     const res = await pending;
 
     expect(aborted).toBe(true);

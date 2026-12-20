@@ -10,6 +10,7 @@ const eslintConfig = defineConfig([
     files: ["src/**/*.{ts,tsx}", "scripts/**/*.ts"],
     plugins: { local: localPlugin },
     rules: {
+      "local/mobile-header-touch-target": "error",
       "local/no-direct-notfound-cancel-write": "error",
       "local/no-duplicate-vnoc-helpers": "error",
       "local/no-inline-domain-slug": "error",

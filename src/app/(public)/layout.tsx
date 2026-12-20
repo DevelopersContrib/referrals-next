@@ -9,6 +9,14 @@ import { cn } from "@/lib/utils";
 import { useCases } from "@/lib/use-cases";
 import { OFFICIAL_SOCIAL_LINKS } from "@/lib/social-links";
 import { SkipLink, MAIN_CONTENT_ID } from "@/components/skip-link";
+import {
+  ABOUT_NAV_ITEMS,
+  MobileMenuToggle,
+  PARTNER_NAV_ITEMS,
+  PRIMARY_NAV_ITEMS,
+  PublicMobileNav,
+  type PublicNavItem,
+} from "@/components/marketing/public-mobile-nav";
 
 const BRAND_IDENTITY_LOGO =
   "https://www.brandidentity.com/logo/referrals.com";
@@ -21,7 +29,7 @@ function DropdownMenu({
   onClose,
 }: {
   label: string;
-  items: { href: string; label: string }[];
+  items: readonly PublicNavItem[];
   open: boolean;
   onOpen: () => void;
   onClose: () => void;
@@ -135,8 +143,6 @@ function PublicLayoutInner({ children }: { children: React.ReactNode }) {
     (pathname?.startsWith("/signin/") ?? false);
   const { data: session, status } = useSession();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [mobileAboutOpen, setMobileAboutOpen] = useState(false);
-  const [mobilePartnerOpen, setMobilePartnerOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<"about" | "partner" | null>(null);
 
   function closeMenu(name: "about" | "partner") {
@@ -191,53 +197,28 @@ function PublicLayoutInner({ children }: { children: React.ReactNode }) {
 
           {/* Desktop Nav */}
           <nav className="hidden items-center gap-3 xl:gap-5 2xl:gap-6 lg:flex">
-            <Link
-              href="/"
-              className="text-sm text-gray-600 transition-colors hover:text-brand"
-            >
-              Home
-            </Link>
-            <Link
-              href="/features"
-              className="text-sm text-gray-600 transition-colors hover:text-brand"
-            >
-              Features
-            </Link>
-            <Link
-              href="/campaign-templates"
-              className="text-sm text-gray-600 transition-colors hover:text-brand"
-            >
-              Campaign Templates
-            </Link>
-            <Link
-              href="/pricing"
-              className="text-sm text-gray-600 transition-colors hover:text-brand"
-            >
-              Pricing
-            </Link>
+            {PRIMARY_NAV_ITEMS.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="text-sm text-gray-600 transition-colors hover:text-brand"
+              >
+                {item.label}
+              </Link>
+            ))}
             <DropdownMenu
               label="About"
               open={openMenu === "about"}
               onOpen={() => setOpenMenu("about")}
               onClose={() => closeMenu("about")}
-              items={[
-                { href: "/blog", label: "Blog" },
-                { href: "/support", label: "Support" },
-                { href: "/developer/docs", label: "Developer Docs" },
-                { href: "/contact", label: "Contact" },
-                { href: "/forum", label: "Forum" },
-                { href: "/feedback", label: "Feedback" },
-              ]}
+              items={ABOUT_NAV_ITEMS}
             />
             <DropdownMenu
               label="Partner"
               open={openMenu === "partner"}
               onOpen={() => setOpenMenu("partner")}
               onClose={() => closeMenu("partner")}
-              items={[
-                { href: "/partners", label: "Partner With Us" },
-                { href: "/affiliate", label: "Become An Affiliate" },
-              ]}
+              items={PARTNER_NAV_ITEMS}
             />
           </nav>
 
@@ -297,216 +278,23 @@ function PublicLayoutInner({ children }: { children: React.ReactNode }) {
           </div>
 
           {/* Mobile Hamburger */}
-          {/* size-11 is the 44px touch target; the 24px icon stays centred in
-              it and the negative margin absorbs the extra width so the header
-              looks unchanged. */}
-          <button
-            onClick={() => setMobileOpen(!mobileOpen)}
-            className="-mr-2.5 flex size-11 items-center justify-center rounded-lg lg:hidden"
-            aria-label="Toggle menu"
-          >
-            {mobileOpen ? (
-              <svg
-                className="h-6 w-6"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2}
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M6 18L18 6M6 6l12 12"
-                />
-              </svg>
-            ) : (
-              <svg
-                className="h-6 w-6"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2}
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M4 6h16M4 12h16M4 18h16"
-                />
-              </svg>
-            )}
-          </button>
+          <MobileMenuToggle
+            open={mobileOpen}
+            onToggle={() => setMobileOpen((prev) => !prev)}
+          />
         </div>
 
         {/* Mobile Nav */}
-        {mobileOpen && (
-          <div className="border-t border-rose-100 bg-white lg:hidden">
-            <nav className="mx-auto max-w-7xl px-4 py-4 sm:px-6">
-              <div className="flex flex-col gap-1">
-                <Link
-                  href="/"
-                  onClick={() => setMobileOpen(false)}
-                  className="rounded-lg px-3 py-3 text-sm text-gray-600 hover:bg-rose-50 hover:text-brand"
-                >
-                  Home
-                </Link>
-                <Link
-                  href="/features"
-                  onClick={() => setMobileOpen(false)}
-                  className="rounded-lg px-3 py-3 text-sm text-gray-600 hover:bg-rose-50 hover:text-brand"
-                >
-                  Features
-                </Link>
-                <Link
-                  href="/campaign-templates"
-                  onClick={() => setMobileOpen(false)}
-                  className="rounded-lg px-3 py-3 text-sm text-gray-600 hover:bg-rose-50 hover:text-brand"
-                >
-                  Campaign Templates
-                </Link>
-                <Link
-                  href="/pricing"
-                  onClick={() => setMobileOpen(false)}
-                  className="rounded-lg px-3 py-3 text-sm text-gray-600 hover:bg-rose-50 hover:text-brand"
-                >
-                  Pricing
-                </Link>
-
-                {/* About Accordion */}
-                <button
-                  onClick={() => setMobileAboutOpen(!mobileAboutOpen)}
-                  className="flex items-center justify-between rounded-lg px-3 py-3 text-sm text-gray-600 hover:bg-rose-50 hover:text-brand"
-                >
-                  About
-                  <svg
-                    className={`h-4 w-4 transition-transform ${mobileAboutOpen ? "rotate-180" : ""}`}
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M19 9l-7 7-7-7"
-                    />
-                  </svg>
-                </button>
-                {mobileAboutOpen && (
-                  <div className="ml-4 flex flex-col gap-1">
-                    {[
-                      { href: "/blog", label: "Blog" },
-                      { href: "/support", label: "Support" },
-                      { href: "/developer/docs", label: "Developer Docs" },
-                      { href: "/contact", label: "Contact" },
-                      { href: "/forum", label: "Forum" },
-                      { href: "/feedback", label: "Feedback" },
-                    ].map((item) => (
-                      <Link
-                        key={item.href}
-                        href={item.href}
-                        onClick={() => setMobileOpen(false)}
-                        className="rounded-lg px-3 py-3 text-sm text-gray-500 hover:bg-rose-50 hover:text-brand"
-                      >
-                        {item.label}
-                      </Link>
-                    ))}
-                  </div>
-                )}
-
-                {/* Partner Accordion */}
-                <button
-                  onClick={() => setMobilePartnerOpen(!mobilePartnerOpen)}
-                  className="flex items-center justify-between rounded-lg px-3 py-3 text-sm text-gray-600 hover:bg-rose-50 hover:text-brand"
-                >
-                  Partner
-                  <svg
-                    className={`h-4 w-4 transition-transform ${mobilePartnerOpen ? "rotate-180" : ""}`}
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M19 9l-7 7-7-7"
-                    />
-                  </svg>
-                </button>
-                {mobilePartnerOpen && (
-                  <div className="ml-4 flex flex-col gap-1">
-                    {[
-                      { href: "/partners", label: "Partner With Us" },
-                      {
-                        href: "/affiliate",
-                        label: "Become An Affiliate",
-                      },
-                    ].map((item) => (
-                      <Link
-                        key={item.href}
-                        href={item.href}
-                        onClick={() => setMobileOpen(false)}
-                        className="rounded-lg px-3 py-3 text-sm text-gray-500 hover:bg-rose-50 hover:text-brand"
-                      >
-                        {item.label}
-                      </Link>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="mt-4 flex flex-col gap-2 border-t border-rose-100 pt-4">
-                {isLoggedIn ? (
-                  <>
-                    <div className="flex items-center gap-3 rounded-lg border border-emerald-200/70 bg-emerald-50/60 px-3 py-2">
-                      <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#FF5C62] to-[#926efb] text-sm font-bold text-white">
-                        {initials}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-gray-800">{displayName}</p>
-                        <p className="text-xs font-medium text-emerald-700">Signed in</p>
-                      </div>
-                    </div>
-                    <Link
-                      href="/dashboard"
-                      onClick={() => setMobileOpen(false)}
-                      className="rounded-lg bg-primary px-4 py-3 text-center text-sm font-medium text-white hover:bg-[#b83239]"
-                    >
-                      Go to dashboard
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileOpen(false);
-                        void signOut({ callbackUrl: "/" });
-                      }}
-                      className="rounded-lg border border-rose-200 px-4 py-3 text-center text-sm font-medium text-gray-700 hover:bg-rose-50"
-                    >
-                      Sign out
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <Link
-                      href="/signin"
-                      onClick={() => setMobileOpen(false)}
-                      className="rounded-lg border border-rose-200 px-4 py-3 text-center text-sm font-medium text-gray-700 hover:bg-rose-50"
-                    >
-                      Login
-                    </Link>
-                    <Link
-                      href="/signup"
-                      onClick={() => setMobileOpen(false)}
-                      className="rounded-lg bg-primary px-4 py-3 text-center text-sm font-medium text-white hover:bg-[#b83239]"
-                    >
-                      Sign Up
-                    </Link>
-                  </>
-                )}
-              </div>
-            </nav>
-          </div>
-        )}
+        <PublicMobileNav
+          open={mobileOpen}
+          onClose={() => setMobileOpen(false)}
+          isLoggedIn={isLoggedIn}
+          displayName={displayName}
+          initials={initials}
+          onSignOut={() => {
+            void signOut({ callbackUrl: "/" });
+          }}
+        />
       </header>
       )}
 

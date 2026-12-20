@@ -1,8 +1,6 @@
-import { NextRequest } from "next/server";
-
 const FACILITATOR = "https://www.paydirect.com";
 
-function normalizeHost(req: NextRequest): string {
+function normalizeHost(req: Request): string {
   const url = new URL(req.url);
   return (req.headers.get("host") || url.hostname)
     .toLowerCase()
@@ -35,18 +33,13 @@ function pendingResponse(host: string) {
   });
 }
 
-export function GET(req: NextRequest) {
+function handlePending(req: Request) {
   return pendingResponse(normalizeHost(req));
 }
 
-export function HEAD(req: NextRequest) {
-  return pendingResponse(normalizeHost(req));
-}
-
-export function OPTIONS(req: NextRequest) {
-  return pendingResponse(normalizeHost(req));
-}
-
-export function POST(req: NextRequest) {
-  return pendingResponse(normalizeHost(req));
-}
+export {
+  handlePending as GET,
+  handlePending as HEAD,
+  handlePending as OPTIONS,
+  handlePending as POST,
+};

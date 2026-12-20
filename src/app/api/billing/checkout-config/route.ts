@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { resolvePaypalPlanId } from "@/lib/billing-paypal-plan";
-import { isPaypalPlanLive } from "@/lib/billing-plan-cache";
+import { guardEnvGatedPaypalPlan } from "@/lib/billing-plan-guard";
 import {
   logCheckoutEvent,
   newCheckoutAttemptId,
@@ -166,31 +166,15 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const envGated =
-    (plan.id === BRAND_YEARLY_PLAN_ID && getAnnualBrandPaypalPlanId() === paypalPlanId) ||
-    (plan.id === BRAND_MONTHLY_PLAN_ID && getBrandIntroPaypalPlanId() === paypalPlanId);
-  if (envGated && !(await isPaypalPlanLive(paypalPlanId))) {
-    console.error(
-      `[billing] env-gated PayPal plan ${paypalPlanId} is not reachable on PayPal`,
-    );
-    await logCheckoutEvent({
-      attemptId,
-      memberId,
-      planId: plan.id,
-      brandId,
-      eventName: "server_error",
-      checkoutMode: "in_page",
-      errorCode: "PAYPAL_PLAN_NOT_FOUND",
-      errorMessage: "Configured PayPal plan is no longer available",
-    });
-    return NextResponse.json(
-      {
-        error: "This plan is temporarily unavailable. Please choose another plan or try again later.",
-        code: "PAYPAL_PLAN_NOT_FOUND",
-      },
-      { status: 503 },
-    );
-  }
+  const unavailable = await guardEnvGatedPaypalPlan({
+    attemptId,
+    memberId,
+    planId: plan.id,
+    brandId,
+    paypalPlanId,
+    checkoutMode: "in_page",
+  });
+  if (unavailable) return unavailable;
 
   const isIntro = plan.id === BRAND_MONTHLY_PLAN_ID && !!getBrandIntroPaypalPlanId();
   const displayPrice =

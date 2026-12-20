@@ -12,6 +12,7 @@ const eslintConfig = defineConfig([
     rules: {
       "local/no-duplicate-vnoc-helpers": "error",
       "local/no-inline-domain-slug": "error",
+      "local/no-inline-paypal-plan-guard": "error",
       "local/no-outbound-href-fallback": "error",
       "local/prisma-require-orderby": "error",
     },

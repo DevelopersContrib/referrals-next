@@ -1,10 +1,10 @@
 /**
- * READ-ONLY audit: list DB subscription agreement IDs that PayPal no longer
- * recognises (404 RESOURCE_NOT_FOUND).
+ * Audit DB subscription agreement IDs that PayPal no longer recognises
+ * (404 RESOURCE_NOT_FOUND), and optionally mark them cancelled in the DB via
+ * `syncPaypalAgreement`.
  *
- * This script is READ-ONLY by default and makes no DB changes.
- *
- * Write mode (DRY_RUN=false) is for Maida to run AFTER Lee approves:
+ * Defaults to dry-run (no DB writes). Set DRY_RUN=false to reconcile orphans
+ * through `syncPaypalAgreement`:
  *   DRY_RUN=false npx tsx scripts/list-orphan-subscriptions.ts
  *
  * Requires PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET, and DATABASE_URL in the
@@ -12,13 +12,37 @@
  */
 
 import "dotenv/config";
+import { realpathSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export async function markOrphanAgreements(
+  orphans: string[],
+  syncAgreement: (
+    agreementId: string,
+  ) => Promise<{ status: string | null; markedCancelled: boolean }>,
+  log: (msg: string) => void = console.log,
+): Promise<number> {
+  let marked = 0;
+  for (const agreementId of orphans) {
+    const result = await syncAgreement(agreementId);
+    if (result.markedCancelled) {
+      marked++;
+      log(`  Marked ${agreementId} (${result.status ?? "unknown"})`);
+    } else {
+      log(`  Skipped ${agreementId} (status=${result.status ?? "unknown"})`);
+    }
+  }
+  return marked;
+}
 
 async function main() {
   const dryRun = process.env.DRY_RUN !== "false";
   const { prisma } = await import("../src/lib/prisma");
   const { getSubscription } = await import("../src/lib/paypal");
+  const { syncPaypalAgreement } = await import("../src/lib/billing-activation");
 
-  console.log(dryRun ? "=== READ-ONLY MODE (default) ===" : "=== WRITE MODE ===");
+  console.log(dryRun ? "=== DRY-RUN MODE (default) ===" : "=== WRITE MODE ===");
   console.log();
 
   const rows = await prisma.member_plan.findMany({
@@ -55,27 +79,16 @@ async function main() {
     }
   }
 
-  console.log(`\n${orphans.length} orphan(s) found out of ${agreementIds.length} checked.`);
+  console.log(
+    `\n${orphans.length} orphan(s) found out of ${agreementIds.length} checked.`,
+  );
 
   if (orphans.length > 0 && !dryRun) {
-    console.log("\nMarking orphans as cancelled in DB…");
-    const nowIso = new Date().toISOString();
-    for (const agreementId of orphans) {
-      await prisma.member_plan.updateMany({
-        where: { paypal_agreement_id: agreementId, agreement_cancel: null },
-        data: { agreement_cancel: `notfound:${nowIso}` },
-      });
-      await prisma.url_plan.updateMany({
-        where: { paypal_agreement_id: agreementId, agreement_cancel: null },
-        data: { agreement_cancel: `notfound:${nowIso}` },
-      });
-      console.log(`  Marked ${agreementId}`);
-    }
+    console.log("\nMarking orphans as cancelled via syncPaypalAgreement…");
+    await markOrphanAgreements(orphans, syncPaypalAgreement);
     console.log("Done.");
   } else if (orphans.length > 0) {
-    console.log(
-      "\nRead-only mode — no DB changes made.",
-    );
+    console.log("\nDry-run mode — no DB changes made.");
     console.log(
       "To mark orphans (after Lee approves): DRY_RUN=false npx tsx scripts/list-orphan-subscriptions.ts",
     );
@@ -84,7 +97,21 @@ async function main() {
   await prisma.$disconnect();
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+function isDirectExecution(): boolean {
+  if (!process.argv[1]) return false;
+  try {
+    return (
+      realpathSync(process.argv[1]) ===
+      realpathSync(fileURLToPath(import.meta.url))
+    );
+  } catch {
+    return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  }
+}
+
+if (isDirectExecution()) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

@@ -55,8 +55,15 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
+const authMock = vi.fn();
+vi.mock("@/lib/auth", () => ({
+  auth: (...args: unknown[]) => authMock(...args),
+}));
+
+const activateSubscriptionMock = vi.fn();
 const getSubscriptionMock = vi.fn();
 vi.mock("@/lib/paypal", () => ({
+  activateSubscription: (...args: unknown[]) => activateSubscriptionMock(...args),
   getSubscription: (...args: unknown[]) => getSubscriptionMock(...args),
   getBillingPlan: vi.fn(() => null),
   findSubscriptionPlanIdByName: vi.fn(),
@@ -199,5 +206,53 @@ describe("isNotFoundCancel helper", () => {
     const { isNotFoundCancel } = await import("@/lib/billing-activation");
     expect(isNotFoundCancel(null)).toBe(false);
     expect(isNotFoundCancel(undefined)).toBe(false);
+  });
+});
+
+describe("POST /api/billing/reactivate - notfound guard", () => {
+  beforeEach(() => {
+    authMock.mockReset();
+    memberPlanFindFirst.mockReset();
+    activateSubscriptionMock.mockReset();
+  });
+
+  it("returns 410 and skips PayPal when agreement_cancel has the notfound: sentinel", async () => {
+    authMock.mockResolvedValue({ user: { id: "42" } });
+    memberPlanFindFirst.mockResolvedValue({
+      id: 99,
+      paypal_agreement_id: "I-DELETED-SUB-001",
+      agreement_cancel: "notfound:2026-12-14T00:00:00.000Z",
+    });
+
+    const { POST } = await import("@/app/api/billing/reactivate/route");
+    const res = await POST();
+
+    expect(res.status).toBe(410);
+    expect(activateSubscriptionMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("markOrphanAgreements (scripts/list-orphan-subscriptions.ts)", () => {
+  it("delegates orphan cancellation to syncPaypalAgreement", async () => {
+    const { markOrphanAgreements } = await import(
+      "../../scripts/list-orphan-subscriptions"
+    );
+    const syncSpy = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "NOT_FOUND", markedCancelled: true })
+      .mockResolvedValueOnce({ status: "ACTIVE", markedCancelled: false });
+    const logs: string[] = [];
+
+    const marked = await markOrphanAgreements(
+      ["I-ORPHAN-1", "I-RECOVERED-2"],
+      syncSpy,
+      (m) => logs.push(m),
+    );
+
+    expect(syncSpy).toHaveBeenCalledTimes(2);
+    expect(syncSpy).toHaveBeenNthCalledWith(1, "I-ORPHAN-1");
+    expect(syncSpy).toHaveBeenNthCalledWith(2, "I-RECOVERED-2");
+    expect(marked).toBe(1);
+    expect(logs).toHaveLength(2);
   });
 });

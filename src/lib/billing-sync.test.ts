@@ -233,26 +233,29 @@ describe("POST /api/billing/reactivate - notfound guard", () => {
 });
 
 describe("markOrphanAgreements (scripts/list-orphan-subscriptions.ts)", () => {
-  it("delegates orphan cancellation to syncPaypalAgreement", async () => {
+  it("delegates orphan cancellation to syncPaypalAgreement and counts inconclusive/thrown failures", async () => {
     const { markOrphanAgreements } = await import(
       "../../scripts/list-orphan-subscriptions"
     );
     const syncSpy = vi
       .fn()
       .mockResolvedValueOnce({ status: "NOT_FOUND", markedCancelled: true })
-      .mockResolvedValueOnce({ status: "ACTIVE", markedCancelled: false });
+      .mockResolvedValueOnce({ status: "ACTIVE", markedCancelled: false })
+      .mockResolvedValueOnce({ status: null, markedCancelled: false })
+      .mockRejectedValueOnce(new Error("PayPal 500"));
     const logs: string[] = [];
+    const errors: string[] = [];
 
-    const marked = await markOrphanAgreements(
-      ["I-ORPHAN-1", "I-RECOVERED-2"],
+    const summary = await markOrphanAgreements(
+      ["I-ORPHAN-1", "I-RECOVERED-2", "I-INCONCLUSIVE-3", "I-THREW-4"],
       syncSpy,
       (m) => logs.push(m),
+      (m) => errors.push(m),
     );
 
-    expect(syncSpy).toHaveBeenCalledTimes(2);
-    expect(syncSpy).toHaveBeenNthCalledWith(1, "I-ORPHAN-1");
-    expect(syncSpy).toHaveBeenNthCalledWith(2, "I-RECOVERED-2");
-    expect(marked).toBe(1);
+    expect(syncSpy).toHaveBeenCalledTimes(4);
+    expect(summary).toEqual({ marked: 1, skipped: 1, failed: 2 });
     expect(logs).toHaveLength(2);
+    expect(errors).toHaveLength(2);
   });
 });

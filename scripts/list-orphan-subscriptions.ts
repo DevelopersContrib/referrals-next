@@ -22,18 +22,32 @@ export async function markOrphanAgreements(
     agreementId: string,
   ) => Promise<{ status: string | null; markedCancelled: boolean }>,
   log: (msg: string) => void = console.log,
-): Promise<number> {
+  logError: (msg: string) => void = console.error,
+): Promise<{ marked: number; skipped: number; failed: number }> {
   let marked = 0;
+  let skipped = 0;
+  let failed = 0;
   for (const agreementId of orphans) {
-    const result = await syncAgreement(agreementId);
-    if (result.markedCancelled) {
-      marked++;
-      log(`  Marked ${agreementId} (${result.status ?? "unknown"})`);
-    } else {
-      log(`  Skipped ${agreementId} (status=${result.status ?? "unknown"})`);
+    try {
+      const result = await syncAgreement(agreementId);
+      if (result.markedCancelled) {
+        marked++;
+        log(`  Marked ${agreementId} (${result.status ?? "unknown"})`);
+      } else if (!result.status) {
+        failed++;
+        logError(
+          `  FAILED  ${agreementId} (inconclusive PayPal response; still active in DB)`,
+        );
+      } else {
+        skipped++;
+        log(`  Skipped ${agreementId} (status=${result.status})`);
+      }
+    } catch (err) {
+      failed++;
+      logError(`  FAILED  ${agreementId}  ${err}`);
     }
   }
-  return marked;
+  return { marked, skipped, failed };
 }
 
 async function main() {
@@ -85,8 +99,17 @@ async function main() {
 
   if (orphans.length > 0 && !dryRun) {
     console.log("\nMarking orphans as cancelled via syncPaypalAgreement…");
-    await markOrphanAgreements(orphans, syncPaypalAgreement);
-    console.log("Done.");
+    const summary = await markOrphanAgreements(orphans, syncPaypalAgreement);
+    if (summary.failed > 0) {
+      console.error(
+        `Finished with ${summary.failed} failure(s) (${summary.marked} marked, ${summary.skipped} skipped).`,
+      );
+      process.exitCode = 1;
+    } else {
+      console.log(
+        `Done (${summary.marked} marked, ${summary.skipped} skipped).`,
+      );
+    }
   } else if (orphans.length > 0) {
     console.log("\nDry-run mode — no DB changes made.");
     console.log(

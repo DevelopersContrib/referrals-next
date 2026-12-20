@@ -1,3 +1,4 @@
+import { mobileHeaderTouchTarget } from "./mobile-header-touch-target.mjs";
 import { noDirectNotfoundCancelWrite } from "./no-direct-notfound-cancel-write.mjs";
 import { noDuplicateVnocHelpers } from "./no-duplicate-vnoc-helpers.mjs";
 import { noInlineDomainSlug } from "./no-inline-domain-slug.mjs";
@@ -7,6 +8,7 @@ import { prismaRequireOrderby } from "./prisma-require-orderby.mjs";
 
 export const localPlugin = {
   rules: {
+    "mobile-header-touch-target": mobileHeaderTouchTarget,
     "no-direct-notfound-cancel-write": noDirectNotfoundCancelWrite,
     "no-duplicate-vnoc-helpers": noDuplicateVnocHelpers,
     "no-inline-domain-slug": noInlineDomainSlug,

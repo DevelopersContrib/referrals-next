@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  isMostPopularIndividual,
   isPublicSalePlan,
   saleCatalogPlans,
   paidCatalogPlans,
@@ -127,5 +128,24 @@ describe("splitPlanAudiences after paidCatalogPlans (hero mockup path)", () => {
     const ids = partners.map((p) => p.id);
     expect(ids).toEqual(expect.arrayContaining([AGENCY_10_PLAN_ID, AGENCY_50_PLAN_ID]));
     expect(ids).toHaveLength(2);
+  });
+});
+
+describe("isMostPopularIndividual with filtered vs unfiltered plans", () => {
+  const brandMonthly = makePlan({ id: BRAND_MONTHLY_PLAN_ID, name: "Brand, monthly", price: 9 });
+  const winbackPlan = makePlan({ id: WINBACK_PLAN_ID, name: "Brand, monthly — $1 first month", price: 1 });
+
+  it("picks brand monthly ($9) as most popular when using filtered catalog", () => {
+    const publicPlans = paidCatalogPlans(allPlans);
+    expect(isMostPopularIndividual(brandMonthly, publicPlans)).toBe(true);
+  });
+
+  it("does NOT pick brand monthly when unfiltered list includes cheaper winback plan", () => {
+    expect(isMostPopularIndividual(brandMonthly, allPlans)).toBe(false);
+  });
+
+  it("winback plan is never the most popular in the filtered catalog", () => {
+    const publicPlans = paidCatalogPlans(allPlans);
+    expect(isMostPopularIndividual(winbackPlan, publicPlans)).toBe(false);
   });
 });

@@ -2,6 +2,7 @@ import {
   formatPlanPriceShort,
   isMostPopularIndividual,
   planBrandScope,
+  paidCatalogPlans,
   splitPlanAudiences,
   type CatalogPlan,
 } from "@/lib/plan-catalog";
@@ -13,7 +14,7 @@ import {
  * advertise a plan that is not for sale.
  */
 export function PricingHeroMockup({ plans }: { plans: CatalogPlan[] }) {
-  const { individuals } = splitPlanAudiences(plans);
+  const { individuals } = splitPlanAudiences(paidCatalogPlans(plans));
   const rows = [...individuals]
     .sort((a, b) => (a.price ?? 0) - (b.price ?? 0))
     .slice(0, 3)

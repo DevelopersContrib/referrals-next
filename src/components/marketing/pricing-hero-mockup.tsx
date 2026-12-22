@@ -14,7 +14,8 @@ import {
  * advertise a plan that is not for sale.
  */
 export function PricingHeroMockup({ plans }: { plans: CatalogPlan[] }) {
-  const { individuals } = splitPlanAudiences(paidCatalogPlans(plans));
+  const publicPlans = paidCatalogPlans(plans);
+  const { individuals } = splitPlanAudiences(publicPlans);
   const rows = [...individuals]
     .sort((a, b) => (a.price ?? 0) - (b.price ?? 0))
     .slice(0, 3)
@@ -23,7 +24,7 @@ export function PricingHeroMockup({ plans }: { plans: CatalogPlan[] }) {
       name: plan.name ?? "Plan",
       price: formatPlanPriceShort(plan),
       sub: `/${plan.unit || "month"} · ${planBrandScope(plan).toLowerCase()}`,
-      active: isMostPopularIndividual(plan, plans),
+      active: isMostPopularIndividual(plan, publicPlans),
     }));
 
   return (

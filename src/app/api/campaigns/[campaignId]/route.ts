@@ -320,9 +320,8 @@ export async function DELETE(
       prisma.campaign_coupons.deleteMany({ where: { campaign_id: id } }),
       prisma.participants_share.deleteMany({ where: { campaign_id: id } }),
       prisma.campaign_participants.deleteMany({ where: { campaign_id: id } }),
-      prisma.campaign_widget_impressions.deleteMany({
-        where: { campaign_id: id },
-      }),
+      // campaign_widget_impressions is left alone: it has millions of rows and no
+      // index on campaign_id, so deleting there locks the table for the whole site.
       prisma.campaign_widget_impressions_count.deleteMany({
         where: { campaign_id: id },
       }),

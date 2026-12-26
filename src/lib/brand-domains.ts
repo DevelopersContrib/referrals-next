@@ -247,8 +247,13 @@ export async function vercelDomainStatus(name: string): Promise<DomainStatus> {
     vercel(`/v9/projects/{project}/domains/${encodeURIComponent(name)}`),
     vercel(`/v6/domains/${encodeURIComponent(name)}/config`),
   ]);
-  if (!project.ok) {
+  if (project.status === 404) {
     return { live: false, records: [], note: "Not connected yet. Save it again to connect." };
+  }
+  if (!project.ok) {
+    const err = (project.body.error ?? {}) as { code?: string; message?: string };
+    console.error(`[brand-domains] checking ${name} failed: ${project.status} ${err.code ?? ""} ${err.message ?? ""}`);
+    return { live: false, records: [], note: "We can't check this address right now. Please contact support." };
   }
 
   const records: DomainStatus["records"] = [];

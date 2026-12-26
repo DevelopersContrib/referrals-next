@@ -372,6 +372,10 @@ function PublicLayoutInner({ children }: { children: React.ReactNode }) {
               </h3>
               <ul className="mt-4 space-y-2">
                 {[
+                  { href: "/join", label: "Join" },
+                  { href: "/build", label: "Build" },
+                  { href: "/invest", label: "Invest" },
+                  { href: "/refer", label: "Refer" },
                   { href: "/about", label: "About" },
                   { href: "/blog", label: "Blog" },
                   { href: "/support", label: "Help Center" },

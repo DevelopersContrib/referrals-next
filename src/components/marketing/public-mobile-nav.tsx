@@ -28,6 +28,10 @@ export const ABOUT_NAV_ITEMS: readonly PublicNavItem[] = [
 export const PARTNER_NAV_ITEMS: readonly PublicNavItem[] = [
   { href: "/partners", label: "Partner With Us" },
   { href: "/affiliate", label: "Become An Affiliate" },
+  { href: "/join", label: "Join" },
+  { href: "/build", label: "Build" },
+  { href: "/invest", label: "Invest" },
+  { href: "/refer", label: "Refer" },
 ];
 
 /** Explicit 44px minimum height contract for interactive mobile header controls. */

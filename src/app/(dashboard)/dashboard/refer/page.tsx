@@ -29,7 +29,7 @@ export const metadata: Metadata = {
  */
 export default async function ReferAndEarnPage() {
   const session = await auth();
-  if (!session?.user?.id || !session.user.email) redirect("/signin?callbackUrl=/refer");
+  if (!session?.user?.id || !session.user.email) redirect("/signin?callbackUrl=/dashboard/refer");
   const memberId = parseInt(session.user.id, 10);
 
   const invite = await enrollMemberInSignupReferral({

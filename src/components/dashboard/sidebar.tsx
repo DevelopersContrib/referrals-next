@@ -80,7 +80,7 @@ function brandMenu(brandId: number) {
 }
 
 const bottomNav = [
-  { title: "Refer & Earn", href: "/refer", icon: GiftIcon },
+  { title: "Refer & Earn", href: "/dashboard/refer", icon: GiftIcon },
   { title: "Forum", href: "/forum", icon: MessageSquareIcon },
   { title: "Support", href: "/dashboard/support", icon: LifeBuoyIcon },
   { title: "Billing", href: "/billing", icon: CreditCardIcon },

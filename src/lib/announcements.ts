@@ -15,7 +15,7 @@ export const announcements: Announcement[] = [
     date: "2026-10-18",
     title: "Refer & Earn is here",
     body: "Your personal referral link, share buttons and earnings, all on one page.",
-    href: "/refer",
+    href: "/dashboard/refer",
     cta: "Open Refer & Earn",
   },
   {

@@ -282,7 +282,7 @@ export default async function DashboardPage() {
           </p>
         </div>
         <div className="flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap lg:w-auto">
-          <Link href="/refer" className="w-full sm:w-auto">
+          <Link href="/dashboard/refer" className="w-full sm:w-auto">
             <Button className="min-h-11 w-full gap-2 border border-white/20 bg-white/20 text-white backdrop-blur-sm hover:bg-white/30 sm:w-auto">
               <ShareIcon className="size-4" />
               Refer Us

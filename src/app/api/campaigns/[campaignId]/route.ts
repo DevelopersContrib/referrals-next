@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getCampaignByIdIfAccessible } from "@/lib/brand-access";
@@ -10,6 +10,10 @@ import { sanitizeRewardInput } from "@/lib/reward-types";
 import { sanitizeWidgetSettings } from "@/lib/widget-settings";
 import { denyIfBrandDomainUnverified } from "@/lib/domain-verify";
 import { isSaleCampaign, parseGoal, setSaleGoal } from "@/lib/sale-goal";
+import { campaignsWithViews, deleteImpressions } from "@/lib/widget-impressions";
+
+/** Deleting a campaign clears its view log after the response is sent. */
+export const maxDuration = 300;
 
 export async function GET(
   _request: NextRequest,
@@ -311,6 +315,8 @@ export async function DELETE(
       );
     }
 
+    const viewed = await campaignsWithViews([id]);
+
     // Delete related records first
     await Promise.all([
       prisma.campaign_widget.deleteMany({ where: { campaign_id: id } }),
@@ -320,8 +326,6 @@ export async function DELETE(
       prisma.campaign_coupons.deleteMany({ where: { campaign_id: id } }),
       prisma.participants_share.deleteMany({ where: { campaign_id: id } }),
       prisma.campaign_participants.deleteMany({ where: { campaign_id: id } }),
-      // campaign_widget_impressions is left alone: it has millions of rows and no
-      // index on campaign_id, so deleting there locks the table for the whole site.
       prisma.campaign_widget_impressions_count.deleteMany({
         where: { campaign_id: id },
       }),
@@ -329,6 +333,7 @@ export async function DELETE(
 
     await setSaleGoal(id, false);
     await prisma.member_campaigns.delete({ where: { id } });
+    after(() => deleteImpressions(viewed));
 
     return NextResponse.json({ success: true });
   } catch (error) {

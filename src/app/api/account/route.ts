@@ -1,6 +1,10 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { campaignsWithViews, deleteImpressions } from "@/lib/widget-impressions";
+
+/** Deleting an account clears its view log after the response is sent. */
+export const maxDuration = 300;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -120,6 +124,7 @@ export async function DELETE() {
       select: { id: true },
     });
     const participantIds = participants.map((p) => p.id);
+    const viewedCampaignIds = await campaignsWithViews(campaignIds);
 
     const byCampaign = { campaign_id: { in: campaignIds } };
 
@@ -146,7 +151,6 @@ export async function DELETE() {
       prisma.campaign_social_content.deleteMany({ where: byCampaign }),
       prisma.campaign_socials_allowed.deleteMany({ where: byCampaign }),
       prisma.campaign_widget.deleteMany({ where: byCampaign }),
-      prisma.campaign_widget_impressions.deleteMany({ where: byCampaign }),
       prisma.campaign_widget_impressions_count.deleteMany({ where: byCampaign }),
       prisma.campaign_widget_views.deleteMany({ where: byCampaign }),
       prisma.campaign_widget_vote_options.deleteMany({ where: byCampaign }),
@@ -179,6 +183,7 @@ export async function DELETE() {
       // Finally the account itself
       prisma.members.delete({ where: { id: memberId } }),
     ]);
+    after(() => deleteImpressions(viewedCampaignIds));
 
     return NextResponse.json({ success: true });
   } catch (error) {

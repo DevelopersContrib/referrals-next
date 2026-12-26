@@ -8,6 +8,7 @@ import Link from "next/link";
 import { BillingErrorBanner } from "@/components/billing/billing-error-banner";
 import { BillingSubscriptionActions } from "@/components/billing/billing-subscription-actions";
 import { getMemberEntitlement, getPrimaryCheckoutBrand, listMemberBrandBilling } from "@/lib/member-subscription";
+import { memberIdIsPlatformAdmin } from "@/lib/platform-admin";
 import {
   getPlanFeatures,
   isMostPopularIndividual,
@@ -239,6 +240,17 @@ export default async function BillingPage({
   if (!session?.user?.id) redirect("/signin");
   const memberId = parseInt(session.user.id, 10);
   const { error, brandId: brandIdParam } = await searchParams;
+
+  // Our own team accounts don't pay, and one owns 20k+ brands, so skip the
+  // per-brand plan lookups. One with a running subscription still sees it.
+  if (await memberIdIsPlatformAdmin(memberId)) {
+    const running = await prisma.member_plan.findFirst({
+      where: { member_id: memberId },
+      orderBy: { id: "desc" },
+      select: { paypal_agreement_id: true, agreement_cancel: true },
+    });
+    if (!running?.paypal_agreement_id || running.agreement_cancel) return <TeamAccountBilling />;
+  }
 
   const [member, plans, entitlement, currentSubscription, payments, checkoutBrand, brandRows] =
     await Promise.all([
@@ -520,6 +532,35 @@ export default async function BillingPage({
               </table>
             </div>
           )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function TeamAccountBilling() {
+  return (
+    <div className="min-w-0 max-w-full space-y-8">
+      <h1 className="text-2xl font-bold tracking-tight text-gray-900">
+        Billing & Subscription
+      </h1>
+      <Card className="min-w-0 border-rose-100/80 shadow-sm">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base font-semibold">
+            Nothing to pay
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            This is a Referrals.com team account. Its campaigns run without a
+            plan.
+          </p>
+          <Link
+            href="/brands"
+            className="inline-flex min-h-11 items-center rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-hover"
+          >
+            Manage brands
+          </Link>
         </CardContent>
       </Card>
     </div>

@@ -16,6 +16,7 @@ import { formatBrandName, formatCount } from "@/lib/format-brand";
 import { siteUrl } from "@/lib/site-url";
 import { shouldNoindexBrand } from "@/lib/seo-indexable-brands";
 import { outboundBrandHref } from "@/lib/refer-links";
+import { saleCampaignIds } from "@/lib/sale-goal";
 
 export async function generateMetadata({
   params,
@@ -84,6 +85,8 @@ export default async function PublicBrandPage({
     orderBy: { date_added: "desc" },
   });
 
+  const perSale = await saleCampaignIds(campaigns.map((c) => c.id));
+
   const brandWebsite = outboundBrandHref(brand);
 
   return (
@@ -151,7 +154,9 @@ export default async function PublicBrandPage({
               >
                 <h3 className="font-semibold">{campaign.name}</h3>
                 <p className="mt-1 text-sm text-gray-500">
-                  {campaign.goal_type === "visit"
+                  {perSale.has(campaign.id)
+                    ? "Goal: every sale"
+                    : campaign.goal_type === "visit"
                     ? `Goal: ${formatCount(campaign.num_visits ?? 0, "visit")}`
                     : `Goal: ${formatCount(campaign.num_signups ?? 0, "signup")}`}
                 </p>

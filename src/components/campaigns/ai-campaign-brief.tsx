@@ -143,7 +143,7 @@ export function AiCampaignBrief({
         </h2>
         <p className="mt-1 text-sm text-[#a7abc3]">
           {step === 1 &&
-            `We already analyzed ${status.domain}. Choose the goal we should design around.`}
+            `We already read ${status.domain}. Pick a goal and we'll design the rest, or customize each step.`}
           {step === 2 && "Pulled from the site plus a few proven referral accents."}
           {step === 3 &&
             (status.intelligence?.industry
@@ -345,13 +345,27 @@ export function AiCampaignBrief({
           Back
         </Button>
         {step < 4 ? (
-          <Button
-            type="button"
-            className="bg-[#D63A40] text-white hover:bg-[#B83239]"
-            onClick={() => setStep((s) => (s === 4 ? 4 : ((s + 1) as 1 | 2 | 3 | 4)))}
-          >
-            Continue
-          </Button>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setStep((s) => (s === 4 ? 4 : ((s + 1) as 1 | 2 | 3 | 4)))}
+            >
+              {step === 1 ? "Customize" : "Continue"}
+            </Button>
+            {/* Every step already has a suggested pick, so one click is enough. */}
+            <Button
+              type="button"
+              disabled={submitting}
+              className="bg-[#D63A40] text-white hover:bg-[#B83239]"
+              onClick={() =>
+                onSubmit({ goalKind, goalType, color, copyTone, designStyle, wantImage })
+              }
+            >
+              <Sparkles className="size-4" />
+              Design it for me
+            </Button>
+          </div>
         ) : (
           <Button
             type="button"

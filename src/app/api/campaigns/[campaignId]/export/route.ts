@@ -59,6 +59,23 @@ export async function GET(
       referralCounts.map((r) => [r.invited_by, r._count.id])
     );
 
+    // Rewards each person has earned
+    const rewards = await prisma.participants_rewards.findMany({
+      where: { campaign_id: id },
+      orderBy: { id: "asc" },
+    });
+    const rewardMap = new Map<number, string[]>();
+    for (const r of rewards) {
+      const what =
+        r.coupon ||
+        (r.reward_type === 5 && r.cash_value != null ? `Cash ${r.cash_value}` : "") ||
+        (r.token_amount ? `${r.token_amount} ${r.token_symbol ?? "tokens"}` : "") ||
+        (r.custom_message ? "Message" : "Reward");
+      const list = rewardMap.get(r.participant_id) ?? [];
+      list.push(`${r.date_sent.toISOString().slice(0, 10)} ${what}`);
+      rewardMap.set(r.participant_id, list);
+    }
+
     // Build CSV
     const headers = [
       "Name",
@@ -71,6 +88,8 @@ export async function GET(
       "IP Address",
       "Signup URL",
       "Referral URL",
+      "Rewards Earned",
+      "Reward Details",
     ];
 
     const rows = participants.map((p) => [
@@ -84,6 +103,8 @@ export async function GET(
       `"${(p.ip_address || "").replace(/"/g, '""')}"`,
       `"${(p.signup_url || "").replace(/"/g, '""')}"`,
       `"${(p.referral_url || "").replace(/"/g, '""')}"`,
+      String(rewardMap.get(p.id)?.length || 0),
+      `"${(rewardMap.get(p.id) ?? []).join("; ").replace(/"/g, '""')}"`,
     ]);
 
     const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");

@@ -90,7 +90,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     await vercelAddDomain(hostOf(subdomain), { alreadyMine: existing?.subdomain === subdomain });
   } catch (e) {
     const message = e instanceof DomainError ? e.message : "Couldn't connect that address. Please try again.";
-    return NextResponse.json({ error: message }, { status: 502 });
+    // Not a 502: Cloudflare swaps those for its own page and hides the reason.
+    return NextResponse.json({ error: message }, { status: 409 });
   }
 
   const result = existing

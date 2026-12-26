@@ -204,6 +204,8 @@ export async function proxy(request: NextRequest) {
     "/ambassador",
     "/whitelabel",
     "/feedback",
+    "/unsubscribe",
+    "/api/unsubscribe",
     "/campaign-templates",
     "/resources",
   ]);

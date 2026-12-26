@@ -7,6 +7,7 @@ import {
   isBrandGrowthEntitled,
   subscriptionRequiredResponse,
 } from "@/lib/member-subscription";
+import { createCampaignWithGoal, parseGoal } from "@/lib/sale-goal";
 import { denyIfBrandDomainUnverified } from "@/lib/domain-verify";
 
 export async function GET(request: NextRequest) {
@@ -130,14 +131,19 @@ export async function POST(request: NextRequest) {
       if (unverified) return unverified;
     }
 
-    const campaign = await prisma.member_campaigns.create({
-      data: {
+    const goal = parseGoal(goal_type || "signup");
+    if (!goal) {
+      return NextResponse.json({ error: "Pick visits, signups or sales as the goal" }, { status: 400 });
+    }
+
+    const campaign = await createCampaignWithGoal(
+      {
         name,
         type_id: parseInt(type_id, 10),
         url_id: parseInt(url_id, 10),
         member_id: memberId,
         reward_type: parseInt(reward_type, 10) || 1,
-        goal_type: goal_type || "signup",
+        goal_type: goal.goalType,
         num_visits: num_visits ? parseInt(num_visits, 10) : null,
         num_signups: num_signups ? parseInt(num_signups, 10) : null,
         reward_notify_subject: reward_notify_subject || null,
@@ -147,7 +153,8 @@ export async function POST(request: NextRequest) {
         publish: resolvedPublish,
         date_added: new Date(),
       },
-    });
+      goal.sale,
+    );
 
     const safeBody = body_text ? sanitizeWidgetHtml(String(body_text)) : null;
     const bannerUrl =

@@ -1,13 +1,14 @@
 import type { IntegrationEvent, IntegrationResult } from "./base";
 import { prisma } from "@/lib/prisma";
+import { sendEvent } from "@/lib/webhooks";
 
 /**
  * Zapier webhook helper for firing events to registered webhook URLs.
  */
 export class ZapierIntegration {
   /**
-   * Fire an event to all registered Zapier webhooks for a member.
-   * Optionally filter by campaign_id.
+   * Fire an event to a member's webhooks: the ones for this campaign, plus
+   * the ones registered without a campaign, which cover the whole account.
    */
   static async fireEvent(
     memberId: number,
@@ -17,7 +18,7 @@ export class ZapierIntegration {
     try {
       const where: Record<string, unknown> = { member_id: memberId };
       if (campaignId) {
-        where.campaign_id = campaignId;
+        where.OR = [{ campaign_id: campaignId }, { campaign_id: null }];
       }
 
       const webhooks = await prisma.member_zapier.findMany({ where });
@@ -26,31 +27,7 @@ export class ZapierIntegration {
         return { success: true, data: { sent: 0, failed: 0 } };
       }
 
-      let sent = 0;
-      let failed = 0;
-
-      for (const webhook of webhooks) {
-        try {
-          const resp = await fetch(webhook.link, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(event),
-          });
-
-          if (resp.ok) {
-            sent++;
-          } else {
-            console.error(
-              `Zapier webhook ${webhook.id} failed with status ${resp.status}`
-            );
-            failed++;
-          }
-        } catch (err) {
-          console.error(`Zapier webhook ${webhook.id} error:`, err);
-          failed++;
-        }
-      }
-
+      const { sent, failed } = await sendEvent(webhooks, event);
       return { success: true, data: { sent, failed } };
     } catch (error) {
       return {
@@ -129,6 +106,8 @@ export class ZapierIntegration {
       reward_type: number;
       coupon?: string;
       cash_value?: number;
+      reward_id?: number;
+      order_id?: string;
     }
   ) {
     return this.fireEvent(
@@ -142,39 +121,11 @@ export class ZapierIntegration {
           reward_type: reward.reward_type,
           coupon: reward.coupon || "",
           cash_value: reward.cash_value || 0,
+          reward_id: reward.reward_id ?? null,
+          order_id: reward.order_id ?? null,
         },
       },
       reward.campaign_id
     );
-  }
-
-  /**
-   * Test a webhook URL by sending a test payload
-   */
-  static async testWebhook(
-    webhookUrl: string
-  ): Promise<IntegrationResult<{ status: number }>> {
-    try {
-      const resp = await fetch(webhookUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: "test",
-          timestamp: new Date().toISOString(),
-          data: { message: "This is a test webhook from Referrals.com" },
-        }),
-      });
-
-      return {
-        success: resp.ok,
-        data: { status: resp.status },
-        error: resp.ok ? undefined : `Webhook returned status ${resp.status}`,
-      };
-    } catch (error) {
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : "Unknown error",
-      };
-    }
   }
 }

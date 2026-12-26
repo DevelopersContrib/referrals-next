@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { sendCampaignEntryEmail } from "@/lib/campaign-email";
-import { syncParticipantToMailchimp } from "@/lib/integrations/mailchimp-sync";
-import { ZapierIntegration } from "@/lib/integrations/zapier";
+import { fireSignupSideEffects } from "@/lib/signup-side-effects";
+import { isSaleCampaign } from "@/lib/sale-goal";
+import { normalizeEmail } from "@/lib/valid-email";
 import {
   assertCanAcceptParticipant,
   programNotLiveResponse,
@@ -37,12 +38,19 @@ export async function OPTIONS() {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { campaignId, email, name, referrerId } = body;
+    const { campaignId, name, referrerId } = body;
 
     const campaignIdNum = Number(campaignId);
-    if (!campaignIdNum || !email) {
+    if (!campaignIdNum || !body.email) {
       return NextResponse.json(
         { error: "campaignId and email are required" },
+        { status: 400, headers: corsHeaders }
+      );
+    }
+    const email = normalizeEmail(body.email);
+    if (!email) {
+      return NextResponse.json(
+        { error: "Please enter a valid email address." },
         { status: 400, headers: corsHeaders }
       );
     }
@@ -70,7 +78,7 @@ export async function POST(request: NextRequest) {
     let participant = await prisma.campaign_participants.findFirst({
       where: {
         campaign_id: campaignIdNum,
-        email: email.toLowerCase().trim(),
+        email,
       },
     });
 
@@ -79,7 +87,7 @@ export async function POST(request: NextRequest) {
     if (!participant) {
       if (!ownerPreview) {
         const cap = await assertCanAcceptParticipant(campaign.url_id, {
-          email: email.toLowerCase().trim(),
+          email,
         });
         if (!cap.ok) {
           if (cap.reason === "not_live") return programNotLiveResponse(corsHeaders);
@@ -90,13 +98,13 @@ export async function POST(request: NextRequest) {
       isNewParticipant = true;
       // Find or create the global participant record
       let globalParticipant = await prisma.participants.findFirst({
-        where: { email: email.toLowerCase().trim() },
+        where: { email: email },
       });
 
       if (!globalParticipant) {
         globalParticipant = await prisma.participants.create({
           data: {
-            email: email.toLowerCase().trim(),
+            email,
             name: name || email.split("@")[0],
           },
         });
@@ -131,7 +139,7 @@ export async function POST(request: NextRequest) {
       participant = await prisma.campaign_participants.create({
         data: {
           campaign_id: campaignIdNum,
-          email: email.toLowerCase().trim(),
+          email,
           name: name || email.split("@")[0],
           participant_id: globalParticipant.id,
           invited_by: invitedBy,
@@ -181,21 +189,7 @@ export async function POST(request: NextRequest) {
         console.error("[widget/signup] Failed to send entry email:", emailError);
       }
 
-      void syncParticipantToMailchimp(
-        campaignIdNum,
-        participant.email,
-        participant.name
-      );
-
-      void ZapierIntegration.fireSignupEvent(campaign.member_id, {
-        id: participant.id,
-        email: participant.email,
-        name: participant.name,
-        campaign_id: participant.campaign_id,
-        date_signedup: participant.date_signedup,
-      }).catch((err) =>
-        console.error("[widget/signup] Zapier webhook error:", err)
-      );
+      fireSignupSideEffects(campaign.member_id, participant);
 
       if (participant.invited_by) {
         try {
@@ -235,7 +229,9 @@ export async function POST(request: NextRequest) {
     const clickCount = shares.reduce((sum, s) => sum + (s.clicks || 0), 0);
 
     // Check goal
-    const goalMet = checkGoal(campaign, referralCount, clickCount);
+    // Sales campaigns reward each sale; there's no goal to reach here.
+    const goalMet =
+      checkGoal(campaign, referralCount, clickCount) && !(await isSaleCampaign(campaign.id));
 
     return NextResponse.json(
       {

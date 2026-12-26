@@ -19,10 +19,13 @@ function makePrismaMock() {
   const handler: ProxyHandler<Record<string, unknown>> = {
     get(_target, model: string) {
       if (model === "$transaction") {
-        return async (fns: (() => Promise<unknown>)[]) => {
+        return async (fns: (() => Promise<unknown>)[] | ((tx: unknown) => unknown)) => {
+          if (typeof fns === "function") return fns(proxy);
           for (const fn of fns) await fn;
         };
       }
+      if (model === "$executeRaw") return async () => 1;
+      if (model === "$queryRaw") return async () => [];
       if (model === "$queryRawUnsafe") {
         return async (...args: unknown[]) => {
           calls.push({ model: "$queryRawUnsafe", method: "call", args });
@@ -55,7 +58,10 @@ let prismaMock: ReturnType<typeof makePrismaMock>;
 
 beforeEach(() => {
   prismaMock = makePrismaMock();
-  vi.doMock("@/lib/prisma", () => ({ prisma: prismaMock.prisma }));
+  vi.doMock("@/lib/prisma", () => ({
+    prisma: prismaMock.prisma,
+    withPoolParams: (url: string) => url,
+  }));
 });
 
 afterEach(() => {

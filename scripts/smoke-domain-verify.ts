@@ -44,16 +44,37 @@ function main() {
   pass("empty page is rejected");
 
   const onboarding = readRepoFile("src/components/onboarding/brand-results.tsx");
-  if (!onboarding.includes("SiteVerifyCard")) {
-    fail("onboarding results must show SiteVerifyCard");
+  if (onboarding.includes("Verify your site first")) {
+    fail("onboarding must let people build a private campaign before the site check");
   }
-  pass("onboarding shows the header-snippet step");
+  pass("onboarding builds a private campaign without the snippet");
+
+  const campaignPage = readRepoFile(
+    "src/app/(dashboard)/brands/[brandId]/campaigns/[campaignId]/page.tsx",
+  );
+  if (!campaignPage.includes("CampaignVerifyStep")) {
+    fail("campaign page must show the site check");
+  }
+  pass("campaign page shows the header-snippet step");
 
   const launch = readRepoFile("src/app/api/brands/analyze/[jobId]/launch/route.ts");
   if (!launch.includes("isBrandDomainVerified") || !launch.includes("DOMAIN_UNVERIFIED") && !launch.includes("domainUnverifiedResponse")) {
-    fail("onboarding launch must require domain verification");
+    fail("launching publicly must require domain verification");
   }
-  pass("onboarding launch requires verification");
+  if (!launch.includes("paid && verified")) {
+    fail("launch must only default to public when the site is verified");
+  }
+  pass("launching publicly requires verification");
+
+  const publish = readRepoFile("src/app/api/campaigns/[campaignId]/publish/route.ts");
+  if (!publish.includes("denyIfBrandDomainUnverified")) {
+    fail("publish must require domain verification");
+  }
+  const live = readRepoFile("src/lib/campaign-live.ts");
+  if (!live.includes("domain_unverified")) {
+    fail("paying must not publish an unverified site");
+  }
+  pass("publish and pay-to-publish require verification");
 
   const goLive = readRepoFile("src/app/api/campaigns/[campaignId]/go-live/route.ts");
   if (!goLive.includes("isBrandDomainVerified")) {

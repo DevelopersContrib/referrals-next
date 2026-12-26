@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ZapierIntegration } from "@/lib/integrations/zapier";
 import {
@@ -53,13 +53,15 @@ export async function POST(request: NextRequest) {
     });
 
     if (campaign) {
-      void ZapierIntegration.fireShareEvent(campaign.member_id, {
-        participant_id: Number(participantId),
-        campaign_id: Number(campaignId),
-        social_type: socialTypeId,
-        url: ensured.url,
-      }).catch((err) =>
-        console.error("[widget/share] Zapier webhook error:", err)
+      after(() =>
+        ZapierIntegration.fireShareEvent(campaign.member_id, {
+          participant_id: Number(participantId),
+          campaign_id: Number(campaignId),
+          social_type: socialTypeId,
+          url: ensured.url,
+        }).catch((err) =>
+          console.error("[widget/share] Zapier webhook error:", err)
+        )
       );
     }
 

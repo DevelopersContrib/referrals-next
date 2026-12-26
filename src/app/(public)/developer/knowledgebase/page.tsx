@@ -84,8 +84,8 @@ const GUIDES = [
     title: "Referral Signup Flow",
     content: [
       "Basic signup: POST /api/v1/signups — creates a participant record and fires any configured webhook.",
-      "Referral signup: POST /api/v1/signups/referral — pass a base64-encoded referral code to track who referred whom and automatically process rewards.",
-      'The referral code encodes "campaign_id:social_type:participant_id[:invited_id]".',
+      "Referral signup: POST /api/v1/signups/referral — pass the share link (or its code) to track who referred whom and give rewards automatically.",
+      "The code is the last part of a https://www.referrals.com/t/... link. Every signup also returns the new person's own share_url.",
       "If a participant was already invited by someone else, the API returns a message instead of overwriting the referral chain.",
       "Widget-based signups at POST /api/widget/signup handle the same flow for embedded widgets.",
     ],

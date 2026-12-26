@@ -8,8 +8,14 @@ import {
   readJsonBody,
   invalidJsonError,
 } from "@/lib/api/helpers";
-import { syncParticipantToMailchimp } from "@/lib/integrations/mailchimp-sync";
-import { ZapierIntegration } from "@/lib/integrations/zapier";
+import { tryRewardReferrerAfterSignup } from "@/lib/campaign-reward";
+import { parseReferralCode } from "@/lib/referral-code";
+import { fireSignupSideEffects } from "@/lib/signup-side-effects";
+import { normalizeEmail } from "@/lib/valid-email";
+import {
+  SHARE_SOCIAL_DIRECT,
+  ensureParticipantShare,
+} from "@/lib/widget-share-tracking";
 import {
   assertCanAcceptParticipant,
   participantCapApiError,
@@ -36,17 +42,39 @@ export async function POST(req: NextRequest) {
       return apiError("campaign_id, email, and name are required", 400);
     }
 
+    const normalizedEmail = normalizeEmail(email);
+    if (!normalizedEmail) {
+      return apiError("email is not valid", 400);
+    }
+
     // Verify campaign belongs to the member
     const campaign = await prisma.member_campaigns.findFirst({
       where: { id: campaign_id, member_id: memberId },
-      select: { id: true, url_id: true },
     });
 
     if (!campaign) {
       return apiError("Campaign not found or access denied", 404);
     }
 
-    const normalizedEmail = String(email).toLowerCase().trim();
+    // Optional: the code (or link) of the participant who referred them.
+    const rawCode = body.code ?? body.referral_code;
+    let referrerId: number | null = null;
+    let referrerSocial = SHARE_SOCIAL_DIRECT;
+    if (rawCode) {
+      const share = parseReferralCode(rawCode);
+      const referrer =
+        share && share.campaignId === campaign.id
+          ? await prisma.campaign_participants.findFirst({
+              where: { id: share.participantId, campaign_id: campaign.id },
+              select: { id: true },
+            })
+          : null;
+      if (!share || !referrer) {
+        return apiError("Invalid code parameter", 400);
+      }
+      referrerId = referrer.id;
+      referrerSocial = share.socialType || SHARE_SOCIAL_DIRECT;
+    }
 
     // Check for duplicate participant
     const existing = await prisma.campaign_participants.findFirst({
@@ -73,26 +101,43 @@ export async function POST(req: NextRequest) {
         email: normalizedEmail,
         name,
         referral_url: referral_url || null,
+        ...(referrerId
+          ? { invited_by: referrerId, invited_social: referrerSocial }
+          : {}),
         ip_address: ip_address || null,
         date_signedup: new Date(),
       },
     });
 
-    void ZapierIntegration.fireSignupEvent(memberId, {
-      id: participant.id,
-      email: participant.email,
-      name: participant.name,
-      campaign_id: participant.campaign_id,
-      date_signedup: participant.date_signedup,
-    }).catch((e) => console.error("Zapier webhook fire error:", e));
+    fireSignupSideEffects(memberId, participant);
 
-    void syncParticipantToMailchimp(
-      campaign_id,
-      participant.email,
-      participant.name
+    // The participant's own link, ready to show them.
+    const { url: shareUrl } = await ensureParticipantShare({
+      campaignId: campaign.id,
+      participantId: participant.id,
+      socialTypeId: SHARE_SOCIAL_DIRECT,
+    });
+
+    const rewardResult = referrerId
+      ? await tryRewardReferrerAfterSignup({
+          campaign,
+          referrerParticipantId: referrerId,
+          socialType: referrerSocial,
+          inviteeParticipantId: campaign.reward_invited
+            ? participant.id
+            : undefined,
+          notify: true,
+        })
+      : null;
+
+    return apiSuccess(
+      {
+        ...participant,
+        share_url: shareUrl,
+        ...(rewardResult ? { reward: rewardResult.referrer } : {}),
+      },
+      201,
     );
-
-    return apiSuccess(participant, 201);
   } catch (error) {
     console.error("Signup error:", error);
     return apiError("Internal server error", 500);

@@ -81,11 +81,19 @@ export function CampaignTabs({
     const apply = () => {
       const hash = window.location.hash.replace(/^#/, "");
       const tab = hash.split("/")[0];
-      if (VALID.has(tab)) setValue(tab as TabValue);
+      if (!VALID.has(tab)) return false;
+      setValue(tab as TabValue);
+      return true;
+    };
+    const onHash = () => {
+      // The hash names a tab, not an element, so bring the tabs into view.
+      if (apply()) {
+        document.getElementById("campaign-tabs")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
     };
     apply();
-    window.addEventListener("hashchange", apply);
-    return () => window.removeEventListener("hashchange", apply);
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
   const onValueChange = (v: string) => {

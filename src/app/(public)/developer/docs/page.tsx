@@ -201,6 +201,15 @@ const sections: { title: string; endpoints: Endpoint[] }[] = [
         description: "Register a new webhook URL.",
         auth: true,
         body: `{ "link": "https://hooks.zapier.com/...", "campaign_id": 10 }`,
+        response: `{ "success": true, "data": { "id": 7, "link": "...", "secret": "whsec_..." } }`,
+      },
+      {
+        method: "POST",
+        path: "/api/v1/webhooks/:webhookId/test",
+        description:
+          "Send one signed test event now. Real events are signed the same way (X-Referrals-Signature) and sent again for about a day and a half if your server doesn't answer.",
+        auth: true,
+        response: `{ "success": true, "data": { "delivered": true, "response_status": 200 } }`,
       },
       {
         method: "PUT",
@@ -254,10 +263,61 @@ const sections: { title: string; endpoints: Endpoint[] }[] = [
         method: "POST",
         path: "/api/v1/signups/referral",
         description:
-          "Process a referral signup with a base64-encoded referral code. Tracks who referred whom and automatically processes rewards (coupon, cash, or custom message).",
+          "Record a conversion that came from a share link. Pass the link (or its code) and we track who referred whom and give the reward (coupon, cash, or custom message) when the goal is met.",
         auth: true,
-        body: `{ "referral_code": "base64_encoded_string", "email": "newuser@example.com", "name": "New User" }`,
-        response: `{ "success": true, "data": { "participant": { "id": 55, ... }, "reward": { "type": "coupon", "value": "SAVE20" } } }`,
+        body: `{ "code": "https://www.referrals.com/t/AbC123...", "email": "newuser@example.com", "name": "New User" }`,
+        response: `{ "success": true, "data": { "id": 55, "participant": { "id": 55, ... }, "share_url": "https://www.referrals.com/t/...", "reward": { "type": "coupon", "code": "SAVE20" } } }`,
+      },
+    ],
+  },
+  {
+    title: "Sales",
+    endpoints: [
+      {
+        method: "POST",
+        path: "/api/v1/sales",
+        description:
+          "Tell us an order was paid and reward the referrer every time. The campaign's goal_type must be \"sale\". The buyer is matched by email, or send the share link as code. Each order_id counts once, so repeating a call is safe.",
+        auth: true,
+        body: `{ "campaign_id": 612, "order_id": "INV-1042", "email": "buyer@example.com", "amount": 120.00, "currency": "USD" }`,
+        response: `{ "success": true, "data": { "order_id": "INV-1042", "duplicate": false, "referrer_id": 55, "reward_id": 903, "reward": { "type": "cash", "value": 25 } } }`,
+      },
+    ],
+  },
+  {
+    title: "Site Check and Custom Domains",
+    endpoints: [
+      {
+        method: "GET",
+        path: "/api/v1/brands/:brandId/verify",
+        description: "Get the snippet for the brand's homepage and whether we've found it.",
+        auth: true,
+      },
+      {
+        method: "POST",
+        path: "/api/v1/brands/:brandId/verify",
+        description:
+          "Check the site now. If you've already verified the main site, brands on its subdomains are verified without a snippet.",
+        auth: true,
+      },
+      {
+        method: "GET",
+        path: "/api/v1/brands/:brandId/domain",
+        description: "See the brand's own address, whether it's live, and any DNS records still missing.",
+        auth: true,
+      },
+      {
+        method: "POST",
+        path: "/api/v1/brands/:brandId/domain",
+        description: "Connect the brand's own address. Returns the DNS record to add. Needs a paid, verified brand.",
+        auth: true,
+        body: `{ "domain": "acme.youragency.com" }`,
+      },
+      {
+        method: "DELETE",
+        path: "/api/v1/brands/:brandId/domain",
+        description: "Disconnect the address.",
+        auth: true,
       },
     ],
   },

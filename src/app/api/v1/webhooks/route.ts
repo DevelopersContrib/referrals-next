@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { webhookSecret, webhookUrlProblem } from "@/lib/webhooks";
 import {
   authenticateApiKey,
   apiSuccess,
@@ -34,7 +35,7 @@ export async function GET(req: NextRequest) {
     ]);
 
     return apiSuccess({
-      webhooks,
+      webhooks: webhooks.map((w) => ({ ...w, secret: webhookSecret(w) })),
       pagination: {
         page,
         limit,
@@ -60,16 +61,8 @@ export async function POST(req: NextRequest) {
     const body = parsed.body;
     const { link, message, campaign_id } = body;
 
-    if (!link) {
-      return apiError("Webhook URL (link) is required", 400);
-    }
-
-    // Validate URL
-    try {
-      new URL(link);
-    } catch {
-      return apiError("Invalid webhook URL", 400);
-    }
+    const problem = webhookUrlProblem(link);
+    if (problem) return apiError(problem, 400);
 
     const webhook = await prisma.member_zapier.create({
       data: {
@@ -80,7 +73,7 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    return apiSuccess(webhook, 201);
+    return apiSuccess({ ...webhook, secret: webhookSecret(webhook) }, 201);
   } catch (error) {
     console.error("Create webhook error:", error);
     return apiError("Internal server error", 500);

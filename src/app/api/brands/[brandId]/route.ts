@@ -1,3 +1,4 @@
+import { disconnectCustomDomain } from "@/lib/custom-domain";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -188,6 +189,8 @@ export async function DELETE(_req: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Brand not found" }, { status: 404 });
     }
 
+    // Free the address so it can be used again.
+    await disconnectCustomDomain(id);
     await prisma.$transaction([
       prisma.url_socials.deleteMany({ where: { url_id: id } }),
       prisma.member_campaigns.deleteMany({ where: { url_id: id } }),

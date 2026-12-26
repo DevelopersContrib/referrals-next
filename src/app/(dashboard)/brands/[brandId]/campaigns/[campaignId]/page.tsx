@@ -5,6 +5,7 @@ import {
   getCampaignIfAccessible,
 } from "@/lib/brand-access";
 import { prisma } from "@/lib/prisma";
+import { isSaleCampaign } from "@/lib/sale-goal";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -33,6 +34,8 @@ import {
   getCampaignSurfaceState,
 } from "@/lib/campaign-live";
 import { CampaignGoLiveButton } from "@/components/campaigns/campaign-go-live-button";
+import { CampaignVerifyStep } from "@/components/campaigns/campaign-verify-step";
+import { isBrandDomainVerified } from "@/lib/domain-verify";
 import { CampaignPublishModal } from "@/components/campaigns/campaign-publish-modal";
 import { LiveCelebration } from "@/components/campaigns/live-celebration";
 import {
@@ -89,12 +92,13 @@ export default async function CampaignDashboardPage({
   ]);
   if (!campaign || !brand) notFound();
 
-  const [surfaceState, brandEntitled] = await Promise.all([
+  const [surfaceState, brandEntitled, perSale] = await Promise.all([
     getCampaignSurfaceState({
       publish: campaign.publish,
       url_id: campaign.url_id,
     }),
     isBrandGrowthEntitled(urlId),
+    isSaleCampaign(id),
   ]);
   const statusLabel = campaignSurfaceLabel(surfaceState);
   // Publishing is a billing action, so only the brand owner (or an admin) is
@@ -102,6 +106,7 @@ export default async function CampaignDashboardPage({
   const isOwner = brand.member_id === memberId || isAdmin;
   // Private + unpaid: lead every part of the page with the publish step.
   const showPublishPush = surfaceState !== "live" && !brandEntitled && isOwner;
+  const needsVerify = surfaceState !== "live" && isOwner && !isBrandDomainVerified(brand);
   const publishHref = `/billing/checkout?brandId=${urlId}&goLiveCampaign=${id}`;
   const statusBadgeClass =
     surfaceState === "live"
@@ -255,6 +260,12 @@ export default async function CampaignDashboardPage({
     },
   ];
 
+  const needsCoupons =
+    rewardKind === "coupons" &&
+    (await prisma.campaign_coupons.count({
+      where: { campaign_id: id, is_used: false },
+    })) === 0;
+
   const siteOrigin =
     process.env.NEXT_PUBLIC_APP_URL?.replace(/\/+$/, "") ||
     "https://referrals.com";
@@ -308,7 +319,35 @@ export default async function CampaignDashboardPage({
           href={publishHref}
           brandName={brand?.domain || "your brand"}
           optionsHref={`/brands/${urlId}/billing`}
+          needsVerify={needsVerify}
         />
+      )}
+
+      {needsVerify && (
+        <CampaignVerifyStep
+          brandId={urlId}
+          campaignId={id}
+          domain={brand.domain}
+          entitled={brandEntitled}
+        />
+      )}
+
+      {needsCoupons && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="font-semibold text-amber-950">Add your coupon codes</p>
+            <p className="mt-1 text-sm text-amber-900">
+              This campaign rewards people with a coupon, but there are no codes left to give.
+              Same code for everyone? Choose the custom message reward instead.
+            </p>
+          </div>
+          <a
+            href="#rewards"
+            className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg bg-amber-900 px-4 text-sm font-semibold text-white transition-colors hover:bg-amber-950"
+          >
+            Add codes
+          </a>
+        </div>
       )}
 
       {/* Campaign Header — same designed card the AI showed at launch */}
@@ -362,7 +401,9 @@ export default async function CampaignDashboardPage({
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-2.5 py-1 font-medium">
                     <TargetIcon className="size-3.5" />
                     Goal:{" "}
-                    {campaign.goal_type === "visit"
+                    {perSale
+                      ? "every sale"
+                      : campaign.goal_type === "visit"
                       ? formatCount(campaign.num_visits ?? 0, "visit")
                       : formatCount(campaign.num_signups ?? 0, "signup")}
                   </span>

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { isBrandGrowthEntitled } from "@/lib/member-subscription";
+import { isBrandDomainVerified } from "@/lib/domain-verify";
 
 /** Shown on public /p/ pages when the campaign is draft or billing has lapsed. */
 export const CAMPAIGN_NOT_LIVE_PUBLIC_MESSAGE =
@@ -50,7 +51,7 @@ export async function publishCampaignGoLive(opts: {
   memberId: number;
   campaignId: number;
   brandId: number;
-}): Promise<{ ok: true } | { ok: false; reason: "not_found" | "payment_required" }> {
+}): Promise<{ ok: true } | { ok: false; reason: "not_found" | "payment_required" | "domain_unverified" }> {
   const campaign = await prisma.member_campaigns.findFirst({
     where: {
       id: opts.campaignId,
@@ -62,6 +63,15 @@ export async function publishCampaignGoLive(opts: {
   if (!campaign) return { ok: false, reason: "not_found" };
   if (!(await isBrandGrowthEntitled(opts.brandId))) {
     return { ok: false, reason: "payment_required" };
+  }
+  // Paying doesn't prove they own the site. The campaign stays private and its
+  // page asks for the site check, then goes live.
+  const brand = await prisma.member_urls.findUnique({
+    where: { id: opts.brandId },
+    select: { domain_verified_at: true, in_vnoc: true, vnoc_id: true },
+  });
+  if (!brand || !isBrandDomainVerified(brand)) {
+    return { ok: false, reason: "domain_unverified" };
   }
   if (campaign.publish !== "public") {
     await prisma.member_campaigns.update({

@@ -1,7 +1,14 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sendCampaignRewardEmail } from "@/lib/campaign-email";
 import { ZapierIntegration } from "@/lib/integrations/zapier";
+import {
+  REWARD_TX,
+  claimCoupon,
+  isEqualRewardType,
+  lockParticipant,
+} from "@/lib/campaign-reward";
+import { isSaleCampaign } from "@/lib/sale-goal";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -99,18 +106,22 @@ export async function POST(request: NextRequest) {
     });
     const clickCount = shares.reduce((sum, s) => sum + (s.clicks || 0), 0);
 
-    const goalMet = checkGoal(campaign, referralCount, clickCount);
+    // Sales campaigns reward each sale on their own; there's nothing to claim here.
+    const perSale = await isSaleCampaign(campaign.id);
+    const goalMet = !perSale && checkGoal(campaign, referralCount, clickCount);
 
     if (!goalMet) {
       return NextResponse.json(
         {
           success: false,
           error: "Goal not yet met",
-          goalType: campaign.goal_type,
+          goalType: perSale ? "sale" : campaign.goal_type,
           goalNum:
             campaign.goal_type === "visit"
               ? campaign.num_visits
-              : campaign.num_signups,
+              : perSale || isEqualRewardType(campaign.reward_type)
+                ? 1
+                : campaign.num_signups,
           current:
             campaign.goal_type === "visit" ? clickCount : referralCount,
         },
@@ -118,46 +129,55 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Assign coupon if reward type uses coupons
-    let couponCode: string | undefined;
-    if (campaign.reward_type === 1 || rewardConfig.coupon_filename) {
-      // Get an unused coupon for this campaign
-      const coupon = await prisma.campaign_coupons.findFirst({
-        where: {
-          campaign_id: campaignId,
-          is_used: false,
+    // One claim at a time per person, and each code goes to one person only.
+    const claim = await prisma.$transaction(async (tx) => {
+      await lockParticipant(participant.id, tx);
+      const already = await tx.participants_rewards.findFirst({
+        where: { campaign_id: campaign.id, participant_id: participant.id },
+      });
+      if (already) return { record: already, alreadyClaimed: true };
+
+      let couponCode: string | undefined;
+      if (campaign.reward_type === 1 || rewardConfig.coupon_filename) {
+        const coupon = await claimCoupon(campaign.id, tx);
+        // Don't record an empty reward: once codes are added, they can claim it.
+        if (!coupon && campaign.reward_type === 1) return null;
+        couponCode = coupon?.code || undefined;
+      }
+
+      const record = await tx.participants_rewards.create({
+        data: {
+          participant_id: participant.id,
+          campaign_id: campaign.id,
+          reward_type: campaign.reward_type,
+          redirect_url: rewardConfig.redirect_url,
+          coupon: couponCode,
+          custom_message: rewardConfig.custom_message,
+          token_address: rewardConfig.token_address,
+          token_symbol: rewardConfig.token_symbol,
+          token_amount: rewardConfig.token_amount
+            ? parseFloat(rewardConfig.token_amount)
+            : null,
+          social_type: participant.invited_social || 1,
+          cash_value: rewardConfig.cash_value,
         },
       });
+      return { record, alreadyClaimed: false };
+    }, REWARD_TX);
 
-      if (coupon) {
-        couponCode = coupon.code || undefined;
-        // Mark coupon as used
-        await prisma.campaign_coupons.update({
-          where: { id: coupon.id },
-          data: { is_used: true },
-        });
-      }
+    if (!claim) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "NO_COUPONS",
+          error: "You earned it! New reward codes are on the way. Please check back soon.",
+        },
+        { status: 409, headers: corsHeaders }
+      );
     }
+    const rewardRecord = claim.record;
 
-    // Create the reward record
-    const rewardRecord = await prisma.participants_rewards.create({
-      data: {
-        participant_id: participantId,
-        campaign_id: campaignId,
-        reward_type: campaign.reward_type,
-        redirect_url: rewardConfig.redirect_url,
-        coupon: couponCode,
-        custom_message: rewardConfig.custom_message,
-        token_address: rewardConfig.token_address,
-        token_symbol: rewardConfig.token_symbol,
-        token_amount: rewardConfig.token_amount
-          ? parseFloat(rewardConfig.token_amount)
-          : null,
-        social_type: participant.invited_social || 1,
-        cash_value: rewardConfig.cash_value,
-      },
-    });
-
+    if (!claim.alreadyClaimed) {
     try {
       const brand = campaign.url_id
         ? await prisma.member_urls.findUnique({
@@ -179,20 +199,24 @@ export async function POST(request: NextRequest) {
       console.error("[widget/reward] Failed to send reward email:", emailError);
     }
 
-    void ZapierIntegration.fireRewardEvent(campaign.member_id, {
-      participant_id: participantId,
-      campaign_id: campaignId,
-      reward_type: rewardRecord.reward_type,
-      coupon: rewardRecord.coupon || undefined,
-      cash_value: rewardRecord.cash_value || undefined,
-    }).catch((err) =>
-      console.error("[widget/reward] Zapier webhook error:", err)
+    after(() =>
+      ZapierIntegration.fireRewardEvent(campaign.member_id, {
+        participant_id: participantId,
+        campaign_id: campaignId,
+        reward_type: rewardRecord.reward_type,
+        coupon: rewardRecord.coupon || undefined,
+        cash_value: rewardRecord.cash_value || undefined,
+        reward_id: rewardRecord.id,
+      }).catch((err) =>
+        console.error("[widget/reward] Zapier webhook error:", err)
+      )
     );
+    }
 
     return NextResponse.json(
       {
         success: true,
-        alreadyClaimed: false,
+        alreadyClaimed: claim.alreadyClaimed,
         reward: {
           rewardType: rewardRecord.reward_type,
           couponCode: rewardRecord.coupon || undefined,
@@ -219,6 +243,7 @@ function checkGoal(
     goal_type: string | null;
     num_visits: number | null;
     num_signups: number | null;
+    reward_type: number;
   },
   referralCount: number,
   clickCount: number
@@ -227,6 +252,10 @@ function checkGoal(
 
   if (campaign.goal_type === "visit" && campaign.num_visits) {
     return clickCount >= campaign.num_visits;
+  }
+  // Same rule as the automatic reward after a sign-up.
+  if (campaign.goal_type === "signup" && isEqualRewardType(campaign.reward_type)) {
+    return referralCount >= 1;
   }
   if (campaign.goal_type === "signup" && campaign.num_signups) {
     return referralCount >= campaign.num_signups;

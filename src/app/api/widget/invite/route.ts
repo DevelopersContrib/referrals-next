@@ -102,8 +102,18 @@ export async function POST(request: NextRequest) {
     }
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://referrals.com";
-    // Paid brands are white label: no Referrals.com line in their emails.
-    const showBranding = await brandMustShowBranding(campaign.url_id).catch(() => true);
+    // Paid brands are white label: no Referrals.com line in their emails, and
+    // the email comes from the brand's name.
+    const [showBranding, brand] = await Promise.all([
+      brandMustShowBranding(campaign.url_id).catch(() => true),
+      prisma.member_urls.findUnique({
+        where: { id: campaign.url_id },
+        select: { domain: true },
+      }),
+    ]);
+    const fromName = showBranding
+      ? "Referrals.com"
+      : brand?.domain || campaign.name;
     const sent: string[] = [];
     const failed: string[] = [];
 
@@ -149,7 +159,7 @@ export async function POST(request: NextRequest) {
           to: email.toLowerCase().trim(),
           subject,
           html: htmlBody,
-          fromName: "Referrals.com",
+          fromName,
         });
 
         sent.push(email);

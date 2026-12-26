@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { webhookSecret, webhookUrlProblem } from "@/lib/webhooks";
 import {
   authenticateApiKey,
   apiSuccess,
@@ -43,6 +44,9 @@ export async function PUT(
     const body = parsed.body;
     const { link, message, campaign_id } = body;
 
+    const problem = link === undefined ? null : webhookUrlProblem(link);
+    if (problem) return apiError(problem, 400);
+
     const updated = await prisma.member_zapier.update({
       where: { id },
       data: {
@@ -52,7 +56,7 @@ export async function PUT(
       },
     });
 
-    return apiSuccess(updated);
+    return apiSuccess({ ...updated, secret: webhookSecret(updated) });
   } catch (error) {
     console.error("Update webhook error:", error);
     return apiError("Internal server error", 500);

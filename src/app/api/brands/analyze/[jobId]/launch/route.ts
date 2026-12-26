@@ -100,7 +100,10 @@ async function launchCampaign(id: number, memberId: number, body: LaunchBody) {
     return NextResponse.json({ error: "No campaign suggestion found" }, { status: 404 });
   }
 
-  if (!isBrandDomainVerified(brand)) {
+  // Anyone can build a private campaign. Going public needs proof they own the
+  // site, so nobody can run a campaign in another company's name.
+  const verified = isBrandDomainVerified(brand);
+  if (body.publish === "public" && !verified) {
     return domainUnverifiedResponse();
   }
 
@@ -109,7 +112,7 @@ async function launchCampaign(id: number, memberId: number, body: LaunchBody) {
   const resolvedPublish: "public" | "private" =
     body.publish === "public" || body.publish === "private"
       ? body.publish
-      : paid
+      : paid && verified
         ? "public"
         : "private";
 
@@ -152,6 +155,7 @@ async function launchCampaign(id: number, memberId: number, body: LaunchBody) {
     rewardTypes[0];
 
   const payload = readSuggestionPayload(suggestion.payload);
+  const kind = getRewardKind(reward.name);
   const name = safe(suggestion.name, 200) || `${brand.domain} referral program`.slice(0, 200);
   const emailBody = Array.isArray(payload.emailSequence) ? payload.emailSequence[0] : undefined;
   const seed = widgetSeedFromSuggestion({
@@ -178,7 +182,13 @@ async function launchCampaign(id: number, memberId: number, body: LaunchBody) {
       reward_type: reward.id,
       goal_type: payload.goalType === "visit" ? "visit" : "signup",
       num_visits: payload.goalType === "visit" ? 5 : null,
-      num_signups: payload.goalType === "visit" ? null : 3,
+      // Coupon and message rewards go out on the first friend, so say so.
+      num_signups:
+        payload.goalType === "visit"
+          ? null
+          : kind === "coupons" || kind === "custom"
+            ? 1
+            : 3,
       reward_notify_subject: safe(`You earned a reward from ${brand.domain}`, 200),
       reward_notify_message: safe(payload.successPage || suggestion.description, 2000) || null,
       campaign_entry_subject: safe(suggestion.headline || name, 200),
@@ -229,7 +239,6 @@ async function launchCampaign(id: number, memberId: number, body: LaunchBody) {
   }
 
   // 3. Reward (seed cash amount / custom copy from the AI card).
-  const kind = getRewardKind(reward.name);
   await prisma.campaign_reward.create({
     data: {
       campaign_id: campaign.id,

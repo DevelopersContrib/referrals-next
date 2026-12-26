@@ -10,6 +10,8 @@ import {
   invalidJsonError,
 } from "@/lib/api/helpers";
 import { denyIfBrandDomainUnverified } from "@/lib/domain-verify";
+import { isBrandGrowthEntitled } from "@/lib/member-subscription";
+import { isSaleCampaign, parseGoal, setSaleGoal } from "@/lib/sale-goal";
 
 export async function OPTIONS() {
   return handleCors();
@@ -40,7 +42,8 @@ export async function GET(
     }
 
     // Include widget and reward info
-    const [widget, reward, contest] = await Promise.all([
+    const [perSale, widget, reward, contest] = await Promise.all([
+      isSaleCampaign(id),
       prisma.campaign_widget.findFirst({ where: { campaign_id: id } }),
       prisma.campaign_reward.findFirst({ where: { campaign_id: id } }),
       prisma.campaign_contest.findFirst({ where: { campaign_id: id } }),
@@ -48,6 +51,7 @@ export async function GET(
 
     return apiSuccess({
       ...campaign,
+      ...(perSale ? { goal_type: "sale" } : {}),
       widget,
       reward,
       contest,
@@ -96,11 +100,26 @@ export async function PUT(
       num_visits,
     } = body;
 
+    const goal = goal_type === undefined ? undefined : parseGoal(goal_type);
+    if (goal === null) {
+      return apiError("goal_type must be signup, visit or sale", 400);
+    }
+    if (publish !== undefined && publish !== "public" && publish !== "private") {
+      return apiError("publish must be public or private", 400);
+    }
     if (publish === "public" && existing.url_id) {
+      if (!(await isBrandGrowthEntitled(existing.url_id))) {
+        return apiError(
+          "An active subscription is required to publish referral programs.",
+          403,
+        );
+      }
       const unverified = await denyIfBrandDomainUnverified(existing.url_id, "v1");
       if (unverified) return unverified;
     }
 
+    // Before the update, so a campaign never goes live with the wrong goal.
+    if (goal) await setSaleGoal(id, goal.sale);
     const updated = await prisma.member_campaigns.update({
       where: { id },
       data: {
@@ -108,14 +127,17 @@ export async function PUT(
         ...(type_id !== undefined && { type_id }),
         ...(reward_type !== undefined && { reward_type }),
         ...(allow_email !== undefined && { allow_email }),
-        ...(goal_type !== undefined && { goal_type }),
+        ...(goal && { goal_type: goal.goalType }),
         ...(num_signups !== undefined && { num_signups }),
         ...(publish !== undefined && { publish }),
         ...(num_visits !== undefined && { num_visits }),
       },
     });
 
-    return apiSuccess(updated);
+    return apiSuccess({
+      ...updated,
+      ...((goal ? goal.sale : await isSaleCampaign(id)) ? { goal_type: "sale" } : {}),
+    });
   } catch (error) {
     console.error("Update campaign error:", error);
     return apiError("Internal server error", 500);
@@ -156,6 +178,7 @@ export async function DELETE(
       prisma.campaign_socials_allowed.deleteMany({ where: { campaign_id: id } }),
     ]);
 
+    await setSaleGoal(id, false);
     await prisma.member_campaigns.delete({ where: { id } });
 
     return apiSuccess({ message: "Campaign deleted successfully" });

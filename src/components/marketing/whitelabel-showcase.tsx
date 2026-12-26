@@ -241,12 +241,12 @@ export function WhitelabelEmailWidgetStrip() {
             </div>
             <div>
               <p className="text-sm font-semibold text-gray-900">You earned a reward</p>
-              <p className="text-xs text-gray-500">noreply@yourbrand.com</p>
+              <p className="text-xs text-gray-500">From: yourbrand.com</p>
             </div>
           </div>
           <p className="mt-3 text-sm leading-relaxed text-gray-600">
             Hi Alex — your referral hit the goal. Your code is inside your account. This
-            message uses your logo, colors, and sending domain.
+            message uses your words and your brand name.
           </p>
           <span className="mt-4 inline-block rounded-lg bg-[#242424] px-4 py-2 text-xs font-semibold text-white">
             View reward

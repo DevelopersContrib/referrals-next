@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { denyIfBrandDomainUnverified } from "@/lib/domain-verify";
 import {
   isBrandGrowthEntitled,
   subscriptionRequiredResponse,
@@ -31,6 +32,13 @@ export async function POST(
 
     if (newStatus === "public" && !(await isBrandGrowthEntitled(campaign.url_id))) {
       return subscriptionRequiredResponse();
+    }
+    if (newStatus !== "public" && newStatus !== "private") {
+      return NextResponse.json({ error: "Invalid status" }, { status: 400 });
+    }
+    if (newStatus === "public") {
+      const unverified = await denyIfBrandDomainUnverified(campaign.url_id);
+      if (unverified) return unverified;
     }
 
     const updated = await prisma.member_campaigns.update({

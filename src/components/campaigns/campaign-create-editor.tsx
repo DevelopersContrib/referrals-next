@@ -54,6 +54,7 @@ import {
   type RewardFormValues,
 } from "@/lib/reward-types";
 import { buildCampaignEmbedSnippets } from "@/lib/campaign-embed-snippets";
+import { GOAL_TYPE_LABELS, goalTypeLabel } from "@/lib/goal-types";
 import type {
   CampaignType,
   RewardType,
@@ -174,7 +175,9 @@ export function CampaignCreateEditor({
       const goalSummary =
         formData.goal_type === "visit"
           ? `${formData.num_visits || "a number of"} visits`
-          : `${formData.num_signups || "a number of"} signups`;
+          : formData.goal_type === "sale"
+            ? "every sale from a friend"
+            : `${formData.num_signups || "a number of"} signups`;
       const res = await fetch("/api/campaigns/ai/assist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -217,7 +220,9 @@ export function CampaignCreateEditor({
       const goalSummary =
         formData.goal_type === "visit"
           ? `${formData.num_visits || "a number of"} visits`
-          : `${formData.num_signups || "a number of"} signups`;
+          : formData.goal_type === "sale"
+            ? "every sale from a friend"
+            : `${formData.num_signups || "a number of"} signups`;
       const res = await fetch("/api/campaigns/ai/assist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -471,7 +476,7 @@ export function CampaignCreateEditor({
               <div className="space-y-2">
                 <Label className="flex items-center gap-1.5">
                   Goal Type
-                  <FieldHelp text="What a referred person must do for the referrer to earn the reward — visit the site, or sign up. Set the target count below." />
+                  <FieldHelp text="What a referred person must do for the referrer to earn the reward — visit the site, sign up, or buy. Sales reward the referrer every time." />
                 </Label>
                 <Select
                   value={formData.goal_type}
@@ -479,12 +484,15 @@ export function CampaignCreateEditor({
                     updateField("goal_type", val || "")
                   }
                 >
-                  <SelectTrigger>
-                    <SelectValue />
+                  <SelectTrigger className="w-full sm:w-72">
+                    <SelectValue>{goalTypeLabel}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="visit">Visits</SelectItem>
-                    <SelectItem value="signup">Signups</SelectItem>
+                    {Object.entries(GOAL_TYPE_LABELS).map(([value, label]) => (
+                      <SelectItem key={value} value={value}>
+                        {label}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -499,6 +507,16 @@ export function CampaignCreateEditor({
                     onChange={(e) => updateField("num_visits", e.target.value)}
                   />
                 </div>
+              )}
+              {formData.goal_type === "sale" && (
+                <p className="text-sm text-muted-foreground">
+                  The referrer earns the reward each time a friend buys. Your
+                  system tells us about each paid order through the{" "}
+                  <a href="/developer/docs" className="underline">
+                    sales API
+                  </a>
+                  .
+                </p>
               )}
               {formData.goal_type === "signup" && (
                 <div className="space-y-2">

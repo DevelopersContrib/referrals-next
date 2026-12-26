@@ -6,7 +6,10 @@ import { prisma } from "@/lib/prisma";
  * Returns the member_id (userid) if valid, or null if invalid/missing.
  */
 export async function authenticateApiKey(req: NextRequest): Promise<number | null> {
-  const apiKey = req.headers.get("x-api-key");
+  // x-api-key, or the same key as "Authorization: Bearer".
+  const apiKey =
+    req.headers.get("x-api-key") ||
+    req.headers.get("authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
   if (!apiKey) return null;
 
   const key = await prisma.member_keys.findFirst({
@@ -32,6 +35,18 @@ export function apiSuccess(data: unknown, status = 200) {
  */
 export function apiError(error: string, status = 400) {
   return NextResponse.json({ success: false, error }, {
+    status,
+    headers: corsHeaders(),
+  });
+}
+
+/** An error with a machine-readable code or extra details next to the message. */
+export function apiFailure(
+  error: string,
+  status: number,
+  extra: { code?: string; data?: unknown },
+) {
+  return NextResponse.json({ success: false, error, ...extra }, {
     status,
     headers: corsHeaders(),
   });

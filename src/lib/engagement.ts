@@ -77,6 +77,13 @@ async function loadUser(userId: number): Promise<UserEngagementProfile | null> {
   });
   if (!member?.email?.trim()) return null;
 
+  // Unsubscribed once means every later sequence too.
+  const optedOut = await prisma.engagement_enrollments.findFirst({
+    where: { domain_key: RF_DOMAIN_KEY, user_id: userId, status: "unsubscribed" },
+    select: { id: true },
+  });
+  if (optedOut) return null;
+
   const campaignCount = await prisma.member_campaigns
     .count({ where: { member_id: userId } })
     .catch(() => 0);

@@ -25,6 +25,10 @@
       "schedule": "*/5 * * * *"
     },
     {
+      "path": "/api/cron/webhook-retries",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/checkout-abandonment",
       "schedule": "*/15 * * * *"
     },

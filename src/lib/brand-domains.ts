@@ -187,6 +187,7 @@ export async function vercelAddDomain(name: string, opts: { alreadyMine: boolean
   });
   if (r.ok) return;
   const err = (r.body.error ?? {}) as { code?: string; message?: string };
+  console.error(`[brand-domains] adding ${name} failed: ${r.status} ${err.code ?? ""} ${err.message ?? ""}`);
   if (err.code === "domain_already_in_use" || err.code === "domain_already_exists") {
     // Already on our project for this same brand: nothing to do. Otherwise it
     // belongs to another brand, our own app, or another Vercel project.

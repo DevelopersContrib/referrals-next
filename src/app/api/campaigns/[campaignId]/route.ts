@@ -9,6 +9,7 @@ import {
 import { sanitizeRewardInput } from "@/lib/reward-types";
 import { sanitizeWidgetSettings } from "@/lib/widget-settings";
 import { denyIfBrandDomainUnverified } from "@/lib/domain-verify";
+import { isSaleCampaign, parseGoal, setSaleGoal } from "@/lib/sale-goal";
 
 export async function GET(
   _request: NextRequest,
@@ -33,8 +34,9 @@ export async function GET(
     }
 
     // Get related data
-    const [widget, reward, emailContent, socialContent, campaignType, rewardType, rewardTypes, campaignTypes, coupons] =
+    const [perSale, widget, reward, emailContent, socialContent, campaignType, rewardType, rewardTypes, campaignTypes, coupons] =
       await Promise.all([
+        isSaleCampaign(id),
         prisma.campaign_widget.findFirst({ where: { campaign_id: id } }),
         prisma.campaign_reward.findFirst({ where: { campaign_id: id } }),
         prisma.campaign_email_content.findMany({ where: { campaign_id: id } }),
@@ -55,6 +57,7 @@ export async function GET(
 
     return NextResponse.json({
       ...campaign,
+      ...(perSale ? { goal_type: "sale" } : {}),
       widget,
       reward,
       emailContent,
@@ -139,12 +142,18 @@ export async function PUT(
       if (unverified) return unverified;
     }
 
+    const goal = goal_type === undefined ? undefined : parseGoal(goal_type);
+    if (goal === null) {
+      return NextResponse.json({ error: "Pick visits, signups or sales as the goal" }, { status: 400 });
+    }
+    // Before the update, so a campaign never goes live with the wrong goal.
+    if (goal) await setSaleGoal(id, goal.sale);
     const updated = await prisma.member_campaigns.update({
       where: { id },
       data: {
         ...(name !== undefined && { name }),
         ...(type_id !== undefined && { type_id: parseInt(type_id, 10) }),
-        ...(goal_type !== undefined && { goal_type }),
+        ...(goal && { goal_type: goal.goalType }),
         ...(num_visits !== undefined && {
           num_visits: num_visits ? parseInt(num_visits, 10) : null,
         }),
@@ -319,6 +328,7 @@ export async function DELETE(
       }),
     ]);
 
+    await setSaleGoal(id, false);
     await prisma.member_campaigns.delete({ where: { id } });
 
     return NextResponse.json({ success: true });

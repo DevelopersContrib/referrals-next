@@ -1211,3 +1211,49 @@ model member_email_checks {
   @@index([checked_at], map: "idx_member_email_checks_checked")
   @@index([verdict], map: "idx_member_email_checks_verdict")
 }
+
+/// Campaigns that reward every sale sent to POST /v1/sales, not sign-ups.
+model campaign_sale_goals {
+  campaign_id Int      @id
+  created_at  DateTime @default(now()) @db.Timestamp(0)
+}
+
+/// Locked while someone's reward is worked out, so it's given once. The older
+/// tables are MyISAM, which has no row locks of its own.
+model reward_locks {
+  participant_id Int @id
+}
+
+/// One row per order, so sending the same order twice never pays twice.
+model campaign_sales {
+  id          Int      @id @default(autoincrement())
+  campaign_id Int
+  order_id    String   @db.VarChar(100)
+  referrer_id Int
+  buyer_id    Int?
+  amount      Decimal? @db.Decimal(12, 2)
+  currency    String?  @db.VarChar(3)
+  reward_id   Int?
+  created_at  DateTime @default(now()) @db.Timestamp(0)
+
+  @@unique([campaign_id, order_id], map: "uniq_campaign_sales_order")
+  @@index([referrer_id], map: "idx_campaign_sales_referrer")
+}
+
+/// Webhook calls that failed and are waiting to be sent again.
+model webhook_deliveries {
+  id              Int      @id @default(autoincrement())
+  webhook_id      Int
+  member_id       Int
+  event_id        String   @db.VarChar(40)
+  event_type      String   @db.VarChar(40)
+  payload         String   @db.Text
+  attempts        Int      @default(1)
+  status          String   @default("pending") @db.VarChar(20)
+  next_attempt_at DateTime @db.DateTime(0)
+  last_error      String?  @db.VarChar(255)
+  created_at      DateTime @default(now()) @db.Timestamp(0)
+
+  @@index([status, next_attempt_at], map: "idx_webhook_deliveries_due")
+  @@index([webhook_id], map: "idx_webhook_deliveries_webhook")
+}

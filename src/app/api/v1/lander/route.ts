@@ -29,18 +29,18 @@ export async function GET(req: NextRequest) {
 
     logApiCall(apiKey, "v1/lander", req);
 
-    const lander = await prisma.campaign_lander.findFirst({
-      where: { campaign_id: campaignId },
-    });
-
     const campaign = await prisma.member_campaigns.findFirst({
-      where: { id: campaignId },
+      where: { id: campaignId, member_id: memberId },
       select: { name: true, url_id: true },
     });
 
     if (!campaign) {
       return apiError("Campaign not found", 404);
     }
+
+    const lander = await prisma.campaign_lander.findFirst({
+      where: { campaign_id: campaignId },
+    });
 
     const brand = await prisma.member_urls.findFirst({
       where: { id: campaign.url_id },

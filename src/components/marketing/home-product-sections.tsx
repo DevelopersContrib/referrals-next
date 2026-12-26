@@ -195,9 +195,9 @@ export function HomeProductSections() {
   -H "Authorization: Bearer $API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
-    "campaign_id": 612,
+    "code": "https://www.referrals.com/t/AbC123...",
     "email": "friend@example.com",
-    "rref": "13717"
+    "name": "Sam Friend"
   }'`}</code>
             </pre>
           </div>

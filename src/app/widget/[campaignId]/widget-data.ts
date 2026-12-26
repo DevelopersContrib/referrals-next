@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { brandMustShowBranding } from "@/lib/member-subscription";
 import { isCampaignPubliclyLive } from "@/lib/campaign-live";
 import { cleanBodyHtml } from "@/lib/body-text";
+import { isSaleCampaign } from "@/lib/sale-goal";
 
 /**
  * Coerce body_text to a usable string, or undefined.
@@ -69,8 +70,9 @@ export async function getWidgetData(campaignId: number) {
   }
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://referrals.com";
-  const [showBranding, brand] = await Promise.all([
+  const [showBranding, perSale, brand] = await Promise.all([
     brandMustShowBranding(campaign.url_id),
+    isSaleCampaign(campaign.id),
     prisma.member_urls.findUnique({
       where: { id: campaign.url_id },
       select: { domain: true, logo_url: true },
@@ -105,10 +107,12 @@ export async function getWidgetData(campaignId: number) {
         allowedSocials.length > 0
           ? allowedSocials.map((s) => s.social_id)
           : undefined,
-      goalType: campaign.goal_type || undefined,
+      goalType: perSale ? "sale" : campaign.goal_type || undefined,
       goalNum:
         campaign.goal_type === "visit"
           ? campaign.num_visits ?? undefined
+          : perSale
+          ? undefined
           : campaign.num_signups ?? undefined,
       shareText: socialContent?.description || undefined,
       shareTitle: campaign.name,

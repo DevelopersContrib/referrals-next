@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { authenticateApiKey } from "@/lib/api/helpers";
+import { webhookUrlProblem } from "@/lib/webhooks";
 import {
   assertCanAcceptParticipant,
   participantCapApiError,
@@ -40,6 +41,9 @@ export async function POST(req: NextRequest) {
             { status: 400 }
           );
         }
+
+        const problem = webhookUrlProblem(hookUrl);
+        if (problem) return NextResponse.json({ error: problem }, { status: 400 });
 
         const webhook = await prisma.member_zapier.create({
           data: {

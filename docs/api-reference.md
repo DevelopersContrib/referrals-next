@@ -151,6 +151,38 @@ Get brand analytics: campaigns, participants, shares, clicks, impressions.
 
 ---
 
+### `GET /v1/brands/:brandId/verify`
+
+The snippet (or meta tag) to put on the brand's homepage, and whether it has been found. A campaign can only be published once the site is verified.
+
+**Response:** `{ "success": true, "data": { "verified": false, "token": "...", "snippet": "<script ...>", "meta": "<meta ...>", "domain": "example.com", "url": "https://example.com" } }`
+
+### `POST /v1/brands/:brandId/verify`
+
+Check the site now. Up to 10 tries an hour per brand.
+
+**Agencies:** verify your own site once. Brands on its subdomains (`acme.youragency.com`) under the same account are then verified as soon as you create them.
+
+### `GET /v1/brands/:brandId/domain`
+
+The brand's own address, whether it is live, and any DNS records still missing.
+
+### `POST /v1/brands/:brandId/domain`
+
+Connect one address per brand. Needs a paid, verified brand. Safe to repeat. Wildcards are not supported.
+
+**Request:** `{ "domain": "acme.youragency.com" }`
+
+**Response:** `{ "success": true, "data": { "domain": "acme.youragency.com", "status": { "live": false, "records": [{ "type": "CNAME", "name": "acme", "value": "cname.vercel-dns.com" }], "note": "..." } } }`
+
+Add the records it returns, then poll the `GET` until `status.live` is `true`. The security certificate is automatic. On Cloudflare, set the record to "DNS only".
+
+### `DELETE /v1/brands/:brandId/domain`
+
+Disconnect the address.
+
+---
+
 ## Campaigns
 
 ### `GET /v1/campaigns`
@@ -180,6 +212,8 @@ Create a new campaign. Requires an active subscription to publish as `"public"`.
 // Response 201
 { "success": true, "data": { "id": 100, "name": "Summer Promo", "publish": "public", ... } }
 ```
+
+`goal_type` is `signup` (default), `visit` or `sale`. With `sale`, the referrer is rewarded for every order you send to [`POST /v1/sales`](#sales); use a coupon, message, token or cash reward.
 
 ### `GET /v1/campaigns/:campaignId`
 
@@ -232,7 +266,7 @@ Get participant detail with shares, rewards, and invited emails.
 
 ### `POST /v1/signups`
 
-Register a participant signup externally. Triggers Mailchimp sync and Zapier webhooks if configured.
+Register a participant signup externally. Returns their share link. Triggers Mailchimp sync and webhooks if configured. The campaign must be live. Pass an optional `code` (from a share link) when another participant referred them.
 
 **Auth:** API Key
 
@@ -247,30 +281,66 @@ Register a participant signup externally. Triggers Mailchimp sync and Zapier web
 }
 
 // Response 201
-{ "success": true, "data": { "id": 55, "campaign_id": 10, "email": "participant@example.com", ... } }
+{ "success": true, "data": { "id": 55, "campaign_id": 10, "email": "participant@example.com", "share_url": "https://www.referrals.com/t/...", ... } }
 ```
 
 **Error 409:** Participant already signed up for this campaign.
 
 ### `POST /v1/signups/referral`
 
-Process a referral signup with an encrypted referral code. Tracks who referred whom and automatically processes rewards.
+Record a conversion that came from a share link. Tracks who referred whom and gives the reward when the goal is met. `code` is the last part of a `https://www.referrals.com/t/...` link, or the whole link (`referral_code` also works). The campaign must be yours and live.
 
 **Auth:** API Key
 
 ```json
 // Request
-{ "referral_code": "base64_encoded_string", "email": "newuser@example.com", "name": "New User" }
+{ "code": "https://www.referrals.com/t/AbC123...", "email": "newuser@example.com", "name": "New User" }
 
 // Response 201
-{ "success": true, "data": { "participant": { "id": 55, ... }, "reward": { "type": "coupon", "value": "SAVE20" } } }
+{ "success": true, "data": { "message": "User added", "id": 55, "participant": { "id": 55, ... }, "share_url": "https://www.referrals.com/t/...", "reward": { "type": "coupon", "code": "SAVE20" } } }
 ```
+
+---
+
+## Sales
+
+### `POST /v1/sales`
+
+Tell us an order was paid. The person who referred the buyer earns the campaign's reward **every time**. The campaign's `goal_type` must be `sale`; sign-ups in it are tracked but not rewarded.
+
+**Request:**
+
+```json
+{ "campaign_id": 612, "order_id": "INV-1042", "email": "buyer@example.com", "name": "Sam Buyer", "amount": 120.00, "currency": "USD" }
+```
+
+- `order_id` and `email` are required. Each `order_id` counts once per campaign, so repeating a call never pays twice.
+- The buyer is matched by email, so anyone who already joined through a share link needs no code. Otherwise send `code` (a `https://www.referrals.com/t/...` link or its last part); `campaign_id` is then optional.
+- `amount` and `currency` are saved for your records. They don't change the reward.
+
+**Response (201):**
+
+```json
+{ "success": true, "data": { "message": "Sale recorded", "order_id": "INV-1042", "duplicate": false, "referrer_id": 55, "buyer_id": 71, "reward_id": 903, "reward": { "type": "cash", "value": 25 } } }
+```
+
+A repeated order returns 200 with `duplicate: true` and the same `reward_id`. A buyer nobody referred returns 200 with `referrer_id: null`. **409 `NO_COUPONS`** means the campaign has no codes left: add codes, then send the order again.
 
 ---
 
 ## Webhooks
 
-Register outbound webhook URLs (Zapier-style). Events are fired on `participant.signup`, `participant.reward`, and `participant.share`.
+Register outbound webhook URLs (Zapier-style). Events are fired on `participant.signup`, `participant.reward`, and `participant.share`. A webhook without a `campaign_id` covers the whole account.
+
+**Signature.** Every call has `X-Referrals-Signature: t=<unix seconds>,v1=<hex>`. The hex is HMAC-SHA256 of `<t>.<raw body>`, using the webhook's `secret` (returned when you create or list it).
+
+```js
+const [t, v1] = header.split(",").map((part) => part.split("=")[1]);
+const expected = crypto.createHmac("sha256", secret).update(`${t}.${rawBody}`).digest("hex");
+const ok = v1.length === expected.length && crypto.timingSafeEqual(Buffer.from(v1), Buffer.from(expected));
+```
+
+**Retries.** Answer with any 2xx within 10 seconds. Otherwise we send it again after about 5 minutes, 30 minutes, 2 hours, 8 hours and 24 hours. The event `id` (also in `X-Referrals-Event-Id`) stays the same, so use it to skip repeats.
 
 ### `GET /v1/webhooks`
 
@@ -288,6 +358,10 @@ Register a new webhook URL.
 // Request
 { "link": "https://hooks.zapier.com/hooks/catch/123/abc", "campaign_id": 10 }
 ```
+
+### `POST /v1/webhooks/:webhookId/test`
+
+Send one signed test event now. Returns whether it was delivered and the status your server answered with.
 
 ### `PUT /v1/webhooks/:webhookId`
 

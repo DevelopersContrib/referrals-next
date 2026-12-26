@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { CheckIcon, LockIcon, RocketIcon } from "lucide-react";
+import { CheckIcon, LockIcon, RocketIcon, ShieldCheckIcon } from "lucide-react";
 import { PublishGainCalculator } from "@/components/campaigns/publish-gain-calculator";
 
 /**
@@ -28,9 +28,12 @@ export function PublishCampaignHero({
   href,
   brandName,
   optionsHref,
+  needsVerify = false,
 }: {
   href: string;
   brandName: string;
+  /** The site check isn't done yet, so publishing takes one more step. */
+  needsVerify?: boolean;
   /** The brand's billing page with every plan option. */
   optionsHref?: string;
 }) {
@@ -42,7 +45,7 @@ export function PublishCampaignHero({
       <div className="grid gap-6 p-5 sm:p-7 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)] lg:items-start">
         <div className="min-w-0">
           <p className="text-xs font-bold uppercase tracking-wider text-[#d63a40]">
-            One step left
+            {needsVerify ? "Two steps left" : "One step left"}
           </p>
           <h2
             id="publish-hero-heading"
@@ -68,6 +71,19 @@ export function PublishCampaignHero({
               Publish {brandName} so people can join
               <span className="sr-only">(not done)</span>
             </li>
+            {needsVerify && (
+              <li className="flex items-center gap-3 text-sm font-semibold text-gray-900">
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[#d63a40] text-white">
+                  <ShieldCheckIcon className="size-3.5" aria-hidden="true" />
+                </span>
+                <span>
+                  Add one line of code to show {brandName} is yours.{" "}
+                  <a href="#verify-site" className="text-[#d63a40] underline underline-offset-2">
+                    See how
+                  </a>
+                </span>
+              </li>
+            )}
           </ol>
           <PublishGainCalculator />
         </div>

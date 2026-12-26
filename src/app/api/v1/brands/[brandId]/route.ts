@@ -12,6 +12,8 @@ import {
 import { checkBrandSlug, extractDomainFromUrl } from "@/lib/brand-access";
 import { vnocBrandClaimGuard } from "@/lib/vnoc-brand-claim";
 import { newDomainVerifyToken } from "@/lib/domain-verify";
+import { siteCoveredByParent } from "@/lib/brand-site-check";
+import { disconnectCustomDomain } from "@/lib/custom-domain";
 
 export async function OPTIONS() {
   return handleCors();
@@ -118,7 +120,9 @@ export async function PUT(
         }),
         ...(urlChanged && {
           domain_verify_token: newDomainVerifyToken(),
-          domain_verified_at: null,
+          domain_verified_at: (await siteCoveredByParent(memberId, extractDomainFromUrl(url)))
+            ? new Date()
+            : null,
         }),
       },
     });
@@ -154,6 +158,8 @@ export async function DELETE(
       return apiError("Brand not found", 404);
     }
 
+    // Free the address so it can be used again.
+    await disconnectCustomDomain(id);
     await prisma.member_urls.delete({ where: { id } });
 
     return apiSuccess({ message: "Brand deleted successfully" });

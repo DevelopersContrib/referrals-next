@@ -13,6 +13,7 @@ import { canMemberAddBrand } from "@/lib/member-subscription";
 import { checkBrandSlug, claimBrandSlug, extractDomainFromUrl } from "@/lib/brand-access";
 import { vnocBrandClaimGuard } from "@/lib/vnoc-brand-claim";
 import { newBrandVerifyFields } from "@/lib/domain-verify";
+import { siteCoveredByParent } from "@/lib/brand-site-check";
 import { memberIdIsPlatformAdmin } from "@/lib/platform-admin";
 
 export async function OPTIONS() {
@@ -95,13 +96,18 @@ export async function POST(req: NextRequest) {
     });
     if (reserved) return reserved;
 
+    // A subdomain of a site they already proved they own needs no second check.
+    const verified =
+      (await memberIdIsPlatformAdmin(memberId)) ||
+      (await siteCoveredByParent(memberId, domain));
+
     const created = await prisma.member_urls.create({
       data: {
         url,
         description: description || null,
         member_id: memberId,
         domain,
-        ...newBrandVerifyFields(await memberIdIsPlatformAdmin(memberId)),
+        ...newBrandVerifyFields(verified),
       },
     });
     const claimed = await claimBrandSlug(created.id, slug, domain);

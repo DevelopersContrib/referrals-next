@@ -4,6 +4,8 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { AdminPagination } from "@/components/admin/admin-pagination";
 import { BrandLogo } from "@/components/brands/brand-logo";
 import {
   Table,
@@ -36,15 +38,48 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function BrandsPage() {
+/** Network owners have 20k+ brands, so only ever load the ones on screen. */
+const PAGE_SIZE = 50;
+
+export default async function BrandsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
   const session = await auth();
   if (!session?.user?.id) redirect("/signin");
 
   const memberId = parseInt(session.user.id, 10);
 
+  const query = await searchParams;
+  const search = (typeof query.search === "string" ? query.search : "").trim().slice(0, 100);
+  const where = {
+    member_id: memberId,
+    ...(search && {
+      OR: [{ domain: { contains: search } }, { url: { contains: search } }],
+    }),
+  };
+
+  const total = await prisma.member_urls.count({ where });
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const asked = parseInt(typeof query.page === "string" ? query.page : "1", 10) || 1;
+  const page = Math.min(Math.max(1, asked), totalPages);
+
   const brands = await prisma.member_urls.findMany({
-    where: { member_id: memberId },
-    orderBy: { date_added: "desc" },
+    where,
+    orderBy: [{ date_added: "desc" }, { id: "desc" }],
+    skip: (page - 1) * PAGE_SIZE,
+    take: PAGE_SIZE,
+    select: {
+      id: true,
+      domain: true,
+      url: true,
+      logo_url: true,
+      date_added: true,
+      // outboundBrandHref needs these to credit clicks on network brands.
+      in_vnoc: true,
+      vnoc_id: true,
+    },
   });
 
   const brandEntitlements = await Promise.all(
@@ -76,7 +111,8 @@ export default async function BrandsPage() {
         <div>
           <h1 className="text-xl font-bold text-white">Manage Brands</h1>
           <p className="mt-0.5 text-sm text-white/70">
-            {brands.length} brand{brands.length !== 1 ? "s" : ""} registered
+            {total.toLocaleString("en-US")} brand{total !== 1 ? "s" : ""}{" "}
+            {search ? `matching “${search}”` : "registered"}
           </p>
         </div>
         <div className="flex w-full flex-col gap-2 lg:flex-row lg:flex-wrap lg:w-auto">
@@ -106,9 +142,49 @@ export default async function BrandsPage() {
         </div>
       </div>
 
+      {(search || totalPages > 1) && (
+        <form action="/brands" className="flex flex-col gap-2 sm:flex-row">
+          <Input
+            type="search"
+            name="search"
+            defaultValue={search}
+            maxLength={100}
+            placeholder="Search by brand or website"
+            aria-label="Search your brands"
+            className="min-h-11 bg-white sm:max-w-sm"
+          />
+          <Button
+            type="submit"
+            className="min-h-11 bg-brand text-white hover:bg-brand-hover"
+          >
+            Search
+          </Button>
+          {search && (
+            <Link href="/brands">
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11 w-full sm:w-auto"
+              >
+                Show all
+              </Button>
+            </Link>
+          )}
+        </form>
+      )}
+
       {/* Brands — mobile cards + desktop table */}
       <div className="min-w-0">
-        {brands.length === 0 ? (
+        {brands.length === 0 && search ? (
+          <div className="portlet py-16 text-center">
+            <h3 className="text-lg font-semibold text-[#575962]">
+              No brands match “{search}”
+            </h3>
+            <p className="mt-1 text-sm text-[#a7abc3]">
+              Try a shorter word, or part of the website address.
+            </p>
+          </div>
+        ) : brands.length === 0 ? (
           <div className="portlet py-16 text-center">
             <div className="mx-auto flex size-16 items-center justify-center rounded-full bg-[#f2f3f8]">
               <GlobeIcon className="size-8 text-[#a7abc3]" />
@@ -389,6 +465,13 @@ export default async function BrandsPage() {
                 </TableBody>
               </Table>
             </div>
+
+            <AdminPagination
+              page={page}
+              totalPages={totalPages}
+              basePath="/brands"
+              params={{ search }}
+            />
           </>
         )}
       </div>
